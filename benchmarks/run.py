@@ -236,11 +236,17 @@ def run_textcraft(args, llm):
 
 def run_scienceworld(args, llm):
     from benchmarks.scienceworld_runs import prompts as scienceworld_prompts
+    from benchmarks.scienceworld_runs import splits as scienceworld_splits
 
     env = ScienceWorldEnv(
         env_step_limit=args.max_steps,
     )
-    tasks = list(env.env.get_task_names())
+    split = args.split or "all"
+    available = set(env.env.get_task_names())
+    tasks = [
+        task for task in scienceworld_splits.tasks_for(split)
+        if task in available
+    ]
     if args.smoke:
         tasks = tasks[:1]
         variations = 1
@@ -250,7 +256,7 @@ def run_scienceworld(args, llm):
     logger = RunLogger(
         "scienceworld", agent=args.agent, model=args.model,
         trial=args.trial_name, results_folder=args.results_folder,
-        split=f"variations={variations}",
+        split=f"{split},variations={variations}",
         num_envs=len(tasks) * variations,
     )
     episode_index = 0
@@ -304,7 +310,11 @@ def build_parser():
     parser.add_argument("--max-steps", type=int, default=None)
     parser.add_argument("--max-depth", type=int, default=1,
                         help="TextCraft ADaPT depth (metadata only here)")
-    parser.add_argument("--split", default=None, help="ALFWorld split")
+    parser.add_argument(
+        "--split", default=None,
+        help="ALFWorld split (ood_test, ...) or ScienceWorld split "
+             "(train, test, all; default all)",
+    )
     parser.add_argument("--config", default=None, help="ALFWorld config path")
     parser.add_argument("--webshop-url", default="http://127.0.0.1:3000")
     parser.add_argument("--scienceworld-variations", type=int, default=1)

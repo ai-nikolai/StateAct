@@ -40,3 +40,24 @@ def test_benchmark_preambles_are_available():
         preamble = get_preamble(benchmark)
         assert isinstance(preamble, str)
         assert len(preamble) > 40
+
+
+def test_scienceworld_split_is_24_6_and_disjoint():
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+
+    from benchmarks.scienceworld_runs import splits
+
+    assert len(splits.TRAIN_TASKS) == 24
+    assert len(splits.TEST_TASKS) == 6
+    assert len(splits.ALL_TASKS) == 30
+    assert not set(splits.TRAIN_TASKS) & set(splits.TEST_TASKS)
+    assert splits.ALL_TASKS == sorted(splits.TRAIN_TASKS + splits.TEST_TASKS)
+    assert splits.tasks_for("train") == splits.TRAIN_TASKS
+    assert splits.tasks_for("test") == splits.TEST_TASKS
+    assert splits.tasks_for("all") == splits.ALL_TASKS
+    assert len(splits.tasks_for(None)) == 30
