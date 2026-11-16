@@ -122,13 +122,17 @@ if [ "${BENCHMARK}" = "webshop" ]; then
 fi
 
 echo "Starting vLLM server on port ${PORT}"
+VLLM_SEED_ARGS=()
+if [ "${SEED}" -ge 0 ]; then
+    VLLM_SEED_ARGS=(--seed "${SEED}")
+fi
 python3 -m vllm.entrypoints.openai.api_server \
     --model "${MODEL}" \
     --host 127.0.0.1 \
     --port "${PORT}" \
     --max-model-len "${MAX_MODEL_LEN}" \
     --gpu-memory-utilization 0.90 \
-    --seed "${SEED}" &
+    "${VLLM_SEED_ARGS[@]}" &
 PIDS+=($!)
 
 echo "Waiting for vLLM"

@@ -46,7 +46,7 @@ bash scripts/submit_library.sh alfworld
 | `NUM_ENVS` | 134 / 100 / 100 / 0 | ALFWorld / WebShop / TextCraft / ScienceWorld |
 | `MAX_STEPS` | 50 / 15 / 40 / 100 | per benchmark |
 | `MAX_MODEL_LEN` | 16000 | vLLM context |
-| `SEED` | 42 | vLLM seed |
+| `SEED` | `42` ALFWorld, `-1` WebShop/TextCraft | `-1` omits `--seed` (paper protocol) |
 | `SPLIT` | `ood_test` | ALFWorld |
 | `SMOKE` | `0` | ScienceWorld one task |
 | `SCIENCEWORLD_VARIATIONS` | `1` | variations per task |
