@@ -1,6 +1,7 @@
-"""Tests for the ScienceWorld zero-shot experiment driver (no JVM)."""
+"""Tests for the zero-shot experiment driver (no JVM, no WebShop server)."""
 
 import sys
+from argparse import Namespace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -8,8 +9,12 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from benchmarks.run_zero_shot import (  # noqa: E402
+    AGENT_CONFIG,
+    TEXTCRAFT_DISCOVERY_SEED,
     discovery_reset,
     evaluate,
+    evaluation_episodes,
+    evaluation_size,
     make_agent,
 )
 from stateact import zero_shot  # noqa: E402
@@ -20,33 +25,33 @@ class FakeLLM:
         return "action: look"
 
 
-class FakeSWEnv:
+class FakeAgent:
+    last_step_responses = []
+
+    def run_step(self, observation):
+        return "look", ""
+
+
+class FakeTextCraftEnv:
     def __init__(self):
         self.done = False
         self.reward = 0.0
-        self.score = 0
-        self.calls = []
+        self.success = False
+        self.task = "Crafting commands"
+        self.seeds = []
 
-    def reset(self, task_name, variation):
-        self.calls.append((task_name, variation))
+    def reset(self, seed=None):
+        self.seeds.append(seed)
         self.done = False
+        self.success = False
         self.reward = 0.0
-        self.score = 0
-        return f"{task_name}-{variation}"
-
-    def describe(self, observation):
-        return observation
+        return f"task-{seed}"
 
     def step(self, action):
         self.done = True
         self.reward = 1.0
-        self.score = 100
+        self.success = True
         return "done"
-
-
-class FakeAgent:
-    def run_step(self, observation):
-        return "look", ""
 
 
 class FakeLogger:
@@ -57,40 +62,93 @@ class FakeLogger:
         self.rows.append(kwargs)
 
 
-def test_make_agent_supports_both_agents_and_modes():
-    zero_agent = make_agent("stateact", FakeLLM(), "PREAMBLE", zero_shot=True)
+def test_make_agent_uses_benchmark_configuration():
+    webshop_agent = make_agent("webshop", "stateact", FakeLLM(), "P")
+    assert webshop_agent.history_format == "turns"
+    assert webshop_agent.stop == ["</turn>"]
+    assert webshop_agent.prompt_order == AGENT_CONFIG["webshop"]["prompt_order"]
+
+    alfworld_agent = make_agent("alfworld", "react", FakeLLM(), "P")
+    assert alfworld_agent.history_format == "raw"
+    assert alfworld_agent.prompt_order == ["thought", "action"]
+
+    zero_agent = make_agent(
+        "textcraft", "stateact", FakeLLM(), "P", zero_shot=True,
+    )
     assert zero_agent.zero_shot is True
-    assert zero_agent.system_prompt == "PREAMBLE"
 
     trajectory = zero_shot.Trajectory(
         task="t", steps=[{"observation": "o", "action": "a", "state": {}}],
         success=True,
     )
     learned = make_agent(
-        "react", FakeLLM(), "PREAMBLE", trajectories=[trajectory],
+        "alfworld", "react", FakeLLM(), "P", trajectories=[trajectory],
     )
-    assert learned.zero_shot is False
     assert learned.trajectories == [trajectory]
 
 
-def test_discovery_reset_rotates_tasks_and_variations():
-    env = FakeSWEnv()
-    reset = discovery_reset(["a", "b"], 3)
+def test_textcraft_discovery_reset_uses_fixed_seeds():
+    args = Namespace(train_envs=6)
+    hook = discovery_reset("textcraft", args)
+    env = FakeTextCraftEnv()
 
-    assert reset(env, 0, 0) == "a-0"
-    assert reset(env, 1, 1) == "b-0"
-    assert reset(env, 0, 2) == "a-1"
-    assert reset(env, 1, 6) == "b-0"
+    hook(env, 0, 0)
+    hook(env, 5, 5)
+    hook(env, 0, 6)
+
+    assert env.seeds == [
+        TEXTCRAFT_DISCOVERY_SEED,
+        TEXTCRAFT_DISCOVERY_SEED + 5,
+        TEXTCRAFT_DISCOVERY_SEED,
+    ]
 
 
-def test_evaluate_covers_every_task_and_variation():
-    env = FakeSWEnv()
+def test_scienceworld_evaluation_plan_covers_test_tasks_and_variations():
+    args = Namespace(eval_envs=None, variations=5)
+    assert evaluation_size("scienceworld", args) == 30
+
+    class FakeSW:
+        done = False
+        score = 0
+
+        def __init__(self):
+            self.calls = []
+
+        def reset(self, task_name, variation):
+            self.calls.append((task_name, variation))
+            return f"{task_name}-{variation}"
+
+        def describe(self, observation):
+            return observation
+
+    env = FakeSW()
+    episodes = list(evaluation_episodes("scienceworld", env, args))
+
+    assert len(episodes) == 30
+    assert len(env.calls) == 30
+    assert episodes[0][3]["variation"] == 0
+    assert episodes[4][3]["variation"] == 4
+    assert episodes[4][3]["task"] == episodes[0][3]["task"]
+    assert episodes[5][3]["task"] != episodes[0][3]["task"]
+
+
+def test_textcraft_evaluation_plan_uses_seeds_zero_to_n():
+    args = Namespace(eval_envs=3)
+    env = FakeTextCraftEnv()
+
+    episodes = list(evaluation_episodes("textcraft", env, args))
+
+    assert env.seeds == [0, 1, 2]
+    assert [item[0] for item in episodes] == [0, 1, 2]
+
+
+def test_evaluate_logs_every_episode_and_uses_stop_hook():
+    env = FakeTextCraftEnv()
     logger = FakeLogger()
+    args = Namespace(eval_envs=2, max_steps=3, verbose=False)
 
-    evaluate(lambda: FakeAgent(), env, ["a", "b"], 2, logger, max_steps=3)
+    evaluate(lambda: FakeAgent(), env, "textcraft", args, logger)
 
-    assert env.calls == [("a", 0), ("a", 1), ("b", 0), ("b", 1)]
-    assert len(logger.rows) == 4
+    assert len(logger.rows) == 2
     assert all(row["success"] for row in logger.rows)
-    assert logger.rows[0]["details"]["task"] == "a"
-    assert logger.rows[0]["details"]["variation"] == 0
+    assert logger.rows[0]["details"]["task"] == "Crafting commands"

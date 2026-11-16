@@ -67,28 +67,38 @@ All jobs write the unified result format:
 The body is scheduler-independent. Replace the `#PBS` header with the
 equivalent `#SBATCH` header and submit with `sbatch`.
 
-## Zero-shot experiments (ScienceWorld)
+## Zero-shot experiments (all benchmarks)
 
-`submit_zero_shot.sh` runs one of six experiments (3 variants x 2 agents):
+`submit_zero_shot.sh` runs one of 24 experiments:
 
-```bash
-bash scripts/submit_zero_shot.sh react     zero-shot
-bash scripts/submit_zero_shot.sh react     simple
-bash scripts/submit_zero_shot.sh react     bootstrap
-bash scripts/submit_zero_shot.sh stateact  zero-shot
-bash scripts/submit_zero_shot.sh stateact  simple
-bash scripts/submit_zero_shot.sh stateact  bootstrap
+```
+benchmark: alfworld | webshop | textcraft | scienceworld
+agent:     react | stateact
+variant:   zero-shot | simple | bootstrap
 ```
 
-- `zero-shot`: evaluate the zero-shot agent on the 6 held-out test tasks.
-- `simple`: discover on 6 fixed train tasks with 18 attempts, then evaluate.
+```bash
+bash scripts/submit_zero_shot.sh alfworld   stateact bootstrap
+bash scripts/submit_zero_shot.sh webshop    react    simple
+bash scripts/submit_zero_shot.sh textcraft  stateact zero-shot
+bash scripts/submit_zero_shot.sh scienceworld react   bootstrap
+```
+
+- `zero-shot`: evaluate the unseeded agent on the test split.
+- `simple`: discover on the train split, then evaluate the seeded agent.
 - `bootstrap`: same, but the explorer is reseeded with each success.
 
-Defaults: `ATTEMPTS=18`, `TRAIN_ENVS=6`, `DISCOVERY_VARIATIONS=3`,
-`VARIATIONS=5` (test evaluation), `SEED=42` (vLLM and discovery selection).
-The discovery tasks are pinned in
-`benchmarks/scienceworld_runs/splits.py` (`DISCOVERY_SEED=1`).
+Discovery defaults: `ATTEMPTS=18`, `TRAIN_ENVS=6`,
+`DISCOVERY_VARIATIONS=3`, fixed seed. Evaluation uses the benchmark test
+split (`EVAL_ENVS`: 134 ALFWorld, 100 WebShop, 100 TextCraft, 30 ScienceWorld).
 
-Logs: `logs/pbs/zero_shot_<agent>_<variant>_<timestamp>.log`.
-Results: `benchmarks/scienceworld_runs/results/zero_shot/<trial>/`
+| Benchmark | Discovery envs | Test set |
+| --- | --- | --- |
+| ALFWorld | `train` split | `ood_test` (134) |
+| WebShop | random sessions | 100 random sessions |
+| TextCraft | seeds 100–105 | seeds 0–99 |
+| ScienceWorld | 6 fixed train tasks | 6 test tasks × 5 variations |
+
+Logs: `logs/pbs/zero_shot_<benchmark>_<agent>_<variant>_<timestamp>.log`.
+Results: `benchmarks/<benchmark>_runs/results/zero_shot/<trial>/`
 (`summary.csv`, `episodes.csv`, and `discovery.json`).
