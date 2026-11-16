@@ -5,9 +5,13 @@ are held out with ``random.Random(0).sample(tasks, 6)``. The lists are pinned
 here so a split cannot drift with a ScienceWorld upgrade.
 """
 
-__all__ = ["ALL_TASKS", "TRAIN_TASKS", "TEST_TASKS", "SPLIT_SEED", "tasks_for"]
+__all__ = [
+    "ALL_TASKS", "TRAIN_TASKS", "TEST_TASKS", "DISCOVERY_TASKS",
+    "SPLIT_SEED", "DISCOVERY_SEED", "tasks_for", "discovery_tasks",
+]
 
 SPLIT_SEED = 0
+DISCOVERY_SEED = 1
 
 TEST_TASKS = [
     "test-conductivity",
@@ -47,6 +51,17 @@ TRAIN_TASKS = [
 
 ALL_TASKS = sorted(TRAIN_TASKS + TEST_TASKS)
 
+# Six train tasks used for zero-shot discovery, sampled once with
+# random.Random(DISCOVERY_SEED).sample(TRAIN_TASKS, 6).
+DISCOVERY_TASKS = [
+    "find-animal",
+    "melt",
+    "chemistry-mix-paint-secondary-color",
+    "grow-fruit",
+    "chemistry-mix-paint-tertiary-color",
+    "lifespan-shortest-lived",
+]
+
 
 def tasks_for(split):
     """Return the task names for ``"train"``, ``"test"`` or ``"all"``."""
@@ -59,3 +74,8 @@ def tasks_for(split):
     raise ValueError(
         f"Unknown ScienceWorld split {split!r}; use 'train', 'test' or 'all'."
     )
+
+
+def discovery_tasks():
+    """The fixed six train tasks used by the zero-shot experiments."""
+    return list(DISCOVERY_TASKS)

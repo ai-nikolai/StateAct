@@ -21,6 +21,11 @@ python benchmarks/run.py --benchmark <alfworld|webshop|textcraft|scienceworld> \
 
 The model URL must be an OpenAI-compatible server (local vLLM or remote).
 
+Zero-shot discovery experiments (ScienceWorld: zero-shot vs simple vs
+bootstrap, ReAct and StateAct) run through
+[`run_zero_shot.py`](run_zero_shot.py); see
+[`../scripts/README.md`](../scripts/README.md).
+
 ## Layout
 
 ```text

@@ -66,3 +66,29 @@ All jobs write the unified result format:
 
 The body is scheduler-independent. Replace the `#PBS` header with the
 equivalent `#SBATCH` header and submit with `sbatch`.
+
+## Zero-shot experiments (ScienceWorld)
+
+`submit_zero_shot.sh` runs one of six experiments (3 variants x 2 agents):
+
+```bash
+bash scripts/submit_zero_shot.sh react     zero-shot
+bash scripts/submit_zero_shot.sh react     simple
+bash scripts/submit_zero_shot.sh react     bootstrap
+bash scripts/submit_zero_shot.sh stateact  zero-shot
+bash scripts/submit_zero_shot.sh stateact  simple
+bash scripts/submit_zero_shot.sh stateact  bootstrap
+```
+
+- `zero-shot`: evaluate the zero-shot agent on the 6 held-out test tasks.
+- `simple`: discover on 6 fixed train tasks with 18 attempts, then evaluate.
+- `bootstrap`: same, but the explorer is reseeded with each success.
+
+Defaults: `ATTEMPTS=18`, `TRAIN_ENVS=6`, `DISCOVERY_VARIATIONS=3`,
+`VARIATIONS=5` (test evaluation), `SEED=42` (vLLM and discovery selection).
+The discovery tasks are pinned in
+`benchmarks/scienceworld_runs/splits.py` (`DISCOVERY_SEED=1`).
+
+Logs: `logs/pbs/zero_shot_<agent>_<variant>_<timestamp>.log`.
+Results: `benchmarks/scienceworld_runs/results/zero_shot/<trial>/`
+(`summary.csv`, `episodes.csv`, and `discovery.json`).

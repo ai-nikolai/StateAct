@@ -245,8 +245,8 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
     use_env_preamble:
         Prepend ``env.preamble`` to the agent's system prompt.
     reset_env:
-        Optional ``callable(env, index) -> observation`` for environments that
-        need a task/seed argument in ``reset``.
+        Optional ``callable(env, index, attempt) -> observation`` for
+        environments that need a task/seed argument in ``reset``.
     save_path:
         Optional JSON output path.
 
@@ -297,7 +297,7 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
             if hasattr(agent, "reset"):
                 agent.reset()
             observation = (
-                reset_env(env, env_index) if reset_env else env.reset()
+                reset_env(env, env_index, attempt) if reset_env else env.reset()
             )
             task = observation
             total_reward = 0.0

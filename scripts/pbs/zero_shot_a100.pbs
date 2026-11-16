@@ -1,0 +1,122 @@
+#!/bin/bash
+#PBS -N stateact_zhot_scienceworld
+#PBS -l select=1:ncpus=4:mem=64gb:ngpus=1:gpu_type=A100
+#PBS -l walltime=12:00:00
+#PBS -q hx
+#PBS -j oe
+
+# One zero-shot experiment: {react,stateact} x {zero-shot,simple,bootstrap}
+# on ScienceWorld, with a fixed discovery seed.
+#
+# Submit with:
+#   bash scripts/submit_zero_shot.sh stateact bootstrap
+
+set -u
+
+REPO_ROOT="${REPO_ROOT:-}"
+if [ -z "${REPO_ROOT}" ] && [ -f "$(cd "$(dirname "$0")/../.." && pwd)/benchmarks/run_zero_shot.py" ]; then
+    REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+fi
+if [ -z "${REPO_ROOT}" ] || [ ! -f "${REPO_ROOT}/benchmarks/run_zero_shot.py" ]; then
+    echo "error: repo root not found (REPO_ROOT=${REPO_ROOT:-unset})" >&2
+    exit 1
+fi
+cd "${REPO_ROOT}" || exit 1
+
+AGENT="${AGENT:?AGENT is required}"
+VARIANT="${VARIANT:?VARIANT is required}"
+MODEL="${MODEL:-Qwen/Qwen2.5-14B-Instruct}"
+ATTEMPTS="${ATTEMPTS:-18}"
+TRAIN_ENVS="${TRAIN_ENVS:-6}"
+DISCOVERY_VARIATIONS="${DISCOVERY_VARIATIONS:-3}"
+VARIATIONS="${VARIATIONS:-5}"
+MAX_STEPS="${MAX_STEPS:-100}"
+SEED="${SEED:-42}"
+PORT="${PORT:-8000}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}"
+RESULTS_FOLDER="${RESULTS_FOLDER:-${REPO_ROOT}/benchmarks/scienceworld_runs/results/zero_shot}"
+TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
+TRIAL_NAME="${TRIAL_NAME:-${AGENT}_${VARIANT}_${TIMESTAMP}}"
+
+echo "Job:        ${PBS_JOBID:-local}"
+echo "Repo:       ${REPO_ROOT}"
+echo "Model:      ${MODEL}"
+echo "Agent:      ${AGENT}"
+echo "Variant:    ${VARIANT}"
+echo "Attempts:   ${ATTEMPTS} over ${TRAIN_ENVS} envs"
+echo "Eval:       test split x ${VARIATIONS} variations"
+echo "Seed:       ${SEED}"
+echo "Trial:      ${TRIAL_NAME}"
+echo "Started:    $(date)"
+nvidia-smi || true
+
+if ! command -v java >/dev/null 2>&1; then
+    if [ -f /etc/profile.d/modules.sh ]; then
+        # shellcheck disable=SC1091
+        source /etc/profile.d/modules.sh
+    fi
+    if command -v module >/dev/null 2>&1; then
+        module load Java/11.0.20 || true
+    fi
+fi
+if ! command -v java >/dev/null 2>&1; then
+    echo "error: java not found; ScienceWorld needs a JVM" >&2
+    exit 1
+fi
+
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE_ORDINAL:-0}"
+source "${HOME}/miniconda3/etc/profile.d/conda.sh"
+conda activate "${CONDA_ENV:-env_stateact}"
+
+PIDS=()
+cleanup() {
+    for pid in "${PIDS[@]:-}"; do
+        kill "${pid}" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+echo "Starting vLLM server on port ${PORT}"
+VLLM_SEED_ARGS=()
+if [ "${SEED}" -ge 0 ]; then
+    VLLM_SEED_ARGS=(--seed "${SEED}")
+fi
+python3 -m vllm.entrypoints.openai.api_server \
+    --model "${MODEL}" \
+    --host 127.0.0.1 \
+    --port "${PORT}" \
+    --max-model-len "${MAX_MODEL_LEN}" \
+    --gpu-memory-utilization 0.90 \
+    "${VLLM_SEED_ARGS[@]}" &
+PIDS+=($!)
+
+echo "Waiting for vLLM"
+for _ in $(seq 1 120); do
+    if curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null; then
+        break
+    fi
+    sleep 5
+done
+curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null || {
+    echo "vLLM did not start" >&2
+    exit 1
+}
+
+python3 benchmarks/run_zero_shot.py \
+    --agent "${AGENT}" \
+    --variant "${VARIANT}" \
+    --model "${MODEL}" \
+    --url "http://127.0.0.1:${PORT}/v1" \
+    --attempts "${ATTEMPTS}" \
+    --train-envs "${TRAIN_ENVS}" \
+    --discovery-variations "${DISCOVERY_VARIATIONS}" \
+    --variations "${VARIATIONS}" \
+    --max-steps "${MAX_STEPS}" \
+    --seed "${SEED}" \
+    --trial-name "${TRIAL_NAME}" \
+    --results-folder "${RESULTS_FOLDER}"
+
+STATUS=$?
+echo "Finished:   $(date) (exit ${STATUS})"
+exit "${STATUS}"
