@@ -102,10 +102,14 @@ def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
         common["mode"] = "zero-shot"
     if name == "react":
         common["prompt_order"] = ["thought", "action"]
-        return ReActAgent(**common)
-    if name == "stateact":
-        return StateActAgent(format="string", **common)
-    raise ValueError(f"Unknown agent: {name}")
+        agent = ReActAgent(**common)
+    elif name == "stateact":
+        agent = StateActAgent(format="string", **common)
+    else:
+        raise ValueError(f"Unknown agent: {name}")
+    from benchmarks.run import configure_benchmark_agent
+
+    return configure_benchmark_agent(agent, benchmark, name)
 
 
 def build_env(benchmark, args, split=None, prefix=None):

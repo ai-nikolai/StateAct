@@ -53,6 +53,24 @@ WEBSHOP_KEYS = [
 TEXTCRAFT_KEYS = ["goal", "thought", "action"]
 
 
+def configure_benchmark_agent(agent, benchmark, name):
+    """Match the original paper runners' parsing behaviour.
+
+    ALFWorld's prompt ends right after the observation (no trailing ">"), and
+    StateAct made a single model call per step; a response without ``action:``
+    was sent to the environment as-is instead of ending the episode.
+    """
+    if benchmark == "alfworld":
+        agent.trailing_prompt = ""
+        agent.fallback_to_raw = True
+        if name in ("stateact", "stateact-json"):
+            agent.max_turns = 1
+    elif benchmark == "textcraft" and name in ("stateact", "stateact-json"):
+        agent.max_turns = 1
+        agent.fallback_to_raw = True
+    return agent
+
+
 def make_agent(name, llm, examples, prompt_order, keep_n_context,
                system_prompt="", format_instructions=None,
                history_format="labelled", stop=None):
@@ -146,6 +164,7 @@ def run_alfworld(args, llm):
             system_prompt=full_prompt, format_instructions="",
             history_format="raw",
         )
+        configure_benchmark_agent(agent, "alfworld", args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
@@ -236,6 +255,7 @@ def run_textcraft(args, llm):
             system_prompt=full_prompt, format_instructions="",
             history_format="raw",
         )
+        configure_benchmark_agent(agent, "textcraft", args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,

@@ -47,7 +47,8 @@ class BaseAgent:
                  system_prompt="", format_instructions="", stop=None,
                  max_turns=3, verbose=False, keep_n_context=-1,
                  history_format="labelled", turn_start="<turn>",
-                 turn_end="</turn>", mode="few-shot", trajectories=None):
+                 turn_end="</turn>", mode="few-shot", trajectories=None,
+                 trailing_prompt=">", fallback_to_raw=False):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -74,6 +75,12 @@ class BaseAgent:
         self.history_format = history_format
         self.turn_start = turn_start
         self.turn_end = turn_end
+        # Text prompts end with this cue (the paper's ALFWorld prompt does not
+        # use one; set it to "" to end with the observation + newline).
+        self.trailing_prompt = trailing_prompt
+        # When the model never produces an action, the original benchmark
+        # runners sent the raw response to the environment and continued.
+        self.fallback_to_raw = fallback_to_raw
         self.history = []
         self.state = {}
         self.last_response = ""
@@ -203,7 +210,8 @@ class BaseAgent:
                 parts.append(f"Observation: {content}" if labelled else content)
             else:
                 parts.append(">" + entry["content"])
-        parts.append(">")
+        if self.trailing_prompt is not None:
+            parts.append(self.trailing_prompt)
         return "\n".join(parts)
 
     # -- parsing --------------------------------------------------------
@@ -267,6 +275,8 @@ class BaseAgent:
             self.history.append(
                 {"role": "user", "content": self.continue_message}
             )
+        if self.fallback_to_raw and response.strip():
+            return self._strip_prompt_marker(response).strip(), self.state
         raise RuntimeError(
             "Agent did not produce an action after "
             f"{self.max_turns} turns. Last response:\n{response}"

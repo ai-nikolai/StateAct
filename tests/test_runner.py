@@ -76,3 +76,24 @@ def test_scienceworld_prompt_state_tracking():
 
     _base, order, _fmt = scienceworld_prompt("react", state_tracking=True)
     assert order == ["thought", "action"]
+
+
+def test_alfworld_agent_configuration_matches_the_paper_runner():
+    from benchmarks.run import configure_benchmark_agent
+
+    stateact = make_agent("stateact", FakeLLM(), "", ["goal", "action"], -1)
+    configure_benchmark_agent(stateact, "alfworld", "stateact")
+    assert stateact.trailing_prompt == ""
+    assert stateact.max_turns == 1
+    assert stateact.fallback_to_raw is True
+
+    react = make_agent("react", FakeLLM(), "", ["thought", "action"], -1)
+    configure_benchmark_agent(react, "alfworld", "react")
+    assert react.trailing_prompt == ""
+    assert react.max_turns == 3
+    assert react.fallback_to_raw is True
+
+    textcraft = make_agent("stateact", FakeLLM(), "", ["goal", "action"], -1)
+    configure_benchmark_agent(textcraft, "textcraft", "stateact")
+    assert textcraft.max_turns == 1
+    assert textcraft.trailing_prompt == ">"

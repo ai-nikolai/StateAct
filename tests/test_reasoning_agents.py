@@ -391,3 +391,21 @@ def test_run_episode_stop_hook_ends_and_marks_success():
 
     assert record["steps"] == 1
     assert record["success"] is True
+
+
+def test_raw_prompt_can_end_without_marker_and_fall_back():
+    llm = FakeLLM(["prose response with no action"])
+    agent = agents.StateActAgent(
+        llm=llm,
+        system_prompt="PROMPT",
+        format_instructions="",
+        history_format="raw",
+        trailing_prompt="",
+        fallback_to_raw=True,
+        max_turns=1,
+    )
+
+    action, _state = agent.run_step("obs-one")
+
+    assert action == "prose response with no action"
+    assert llm.prompts[0].endswith("obs-one\n")
