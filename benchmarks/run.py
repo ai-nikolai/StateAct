@@ -198,6 +198,23 @@ def run_webshop(args, llm):
     return logger.finish()
 
 
+def textcraft_stop(agent, observation, env):
+    """End the episode when the agent claims completion.
+
+    The original TextCraft runner counted "Task Completed!" as success; the
+    environment only signals done when the crafted item matches its goal, and
+    some goals are reported by name, so the two disagree.
+    """
+    text = " ".join(getattr(agent, "last_step_responses", [])).lower()
+    if "task completed" in text:
+        env.success = True
+        return True
+    if "task failed" in text:
+        env.success = False
+        return True
+    return False
+
+
 def run_textcraft(args, llm):
     env = TextcraftEnv()
     full_prompt = (
@@ -222,6 +239,7 @@ def run_textcraft(args, llm):
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
+            stop_when=textcraft_stop,
         )
         warn_on_error(env_idx, record)
         dump_episode(args, "textcraft", env_idx, agent, record)

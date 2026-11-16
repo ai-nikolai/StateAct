@@ -76,6 +76,8 @@ class BaseAgent:
         self.turn_end = turn_end
         self.history = []
         self.state = {}
+        self.last_response = ""
+        self.last_step_responses = []
 
     # -- model / prompt -------------------------------------------------
     def _call_llm(self, prompt):
@@ -234,13 +236,18 @@ class BaseAgent:
     def reset(self):
         self.history = []
         self.state = {}
+        self.last_response = ""
+        self.last_step_responses = []
 
     def run_step(self, observation):
         current_step_start = len(self.history)
         self.history.append({"role": "user", "content": observation})
+        self.last_step_responses = []
         for _ in range(self.max_turns):
             prompt = self.build_prompt(current_step_start=current_step_start)
             response = self._call_llm(prompt)
+            self.last_response = response
+            self.last_step_responses.append(response)
             if self.verbose:
                 print(response)
             response = self._strip_prompt_marker(response)

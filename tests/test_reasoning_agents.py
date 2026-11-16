@@ -354,3 +354,40 @@ def test_turns_history_format_wraps_each_message():
     assert "<turn>\nobs-one\n</turn>" in prompt
     assert "<turn>\nAction: search[q]\n</turn>" in prompt
     assert prompt.endswith("<turn>")
+
+
+def test_agent_exposes_step_responses():
+    llm = FakeLLM(["think: look around", "action: look"])
+    agent = agents.ReActAgent(llm=llm)
+
+    agent.run_step("obs")
+
+    assert len(agent.last_step_responses) == 2
+    assert agent.last_response == "action: look"
+
+
+def test_run_episode_stop_hook_ends_and_marks_success():
+    from stateact.main_loop import run_episode
+
+    class ClaimingAgent:
+        last_step_responses = ["goal: g\naction: None\nTask Completed!"]
+
+        def run_step(self, observation):
+            return "None", ""
+
+        def reset(self):
+            pass
+
+    def stop_when(agent, observation, env):
+        text = " ".join(agent.last_step_responses).lower()
+        if "task completed" in text:
+            env.success = True
+            return True
+        return False
+
+    record = run_episode(
+        ClaimingAgent(), FakeEnv(), max_steps=10, stop_when=stop_when,
+    )
+
+    assert record["steps"] == 1
+    assert record["success"] is True

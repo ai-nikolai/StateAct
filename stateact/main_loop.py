@@ -18,11 +18,13 @@ def _success(env, total_reward):
 
 
 def run_episode(agent, env, max_steps=50, observation=None, reset=True,
-                verbose=False):
+                verbose=False, stop_when=None):
     """Run one episode.
 
     ``reset=False`` is useful when the caller already reset the environment
     (for example ALFWorld needs the env type before building the agent).
+    ``stop_when(agent, observation, env)`` is an optional benchmark hook that
+    ends the episode early (TextCraft uses it for "Task Completed!" claims).
     """
     if reset:
         observation = env.reset()
@@ -48,6 +50,9 @@ def run_episode(agent, env, max_steps=50, observation=None, reset=True,
         total_reward += float(getattr(env, "reward", 0.0) or 0.0)
         done = bool(getattr(env, "done", False))
         steps += 1
+        if stop_when is not None and stop_when(agent, observation, env):
+            done = True
+            break
         if verbose:
             print(
                 f"[step {steps}] action={action!r} "
