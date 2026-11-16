@@ -86,6 +86,50 @@ results = main_loop(agent, env, num_runs=1, preserve_context=False)
 | `ReflexionAgent(base_agent)` | base agent + reflections after failures |
 | `AdaptAgent(base_agent)` | base agent + plan/decompose retry (ADaPT-style) |
 
+### Zero-shot discovery
+
+`zero_shot.discover` lets an agent explore an environment, keeps the episodes
+that worked, and turns them into examples for the next agent:
+
+```python
+from stateact import LLM, StateActAgent, zero_shot, main_loop
+
+llm = LLM("Qwen/Qwen2.5-14B-Instruct", url="http://localhost:8000/v1")
+train_env = AlfworldEnv("train")
+train_env.preamble = "You are in a text-based household... commands: go to X, take X from Y, ..."
+
+explorer = StateActAgent(llm=llm, mode="zero-shot",
+                         system_prompt=train_env.preamble)
+found = zero_shot.discover(
+    explorer, train_env,
+    total_attempts=20,      # episodes to try
+    total_envs=10,          # distinct env indices (attempt % total_envs)
+    strategy="simple",      # only strategy so far
+    max_steps=50,
+    annotate="auto",        # fill missing thoughts retrospectively
+    keep="successful",      # or "all"
+)
+
+agent = StateActAgent(llm=llm, trajectories=found.trajectories)
+results = main_loop(agent, train_env, num_runs=10)
+```
+
+`found` is a `DiscoveryResult` and behaves like a dict:
+
+```python
+found["trajectories"]   # list[Trajectory], each with task/steps/success/reward
+found["success_rate"]   # successes / total_attempts
+found["metadata"]       # domain, agent, steps, tokens, duration, successes, ...
+found["attempts"]       # every attempt, including failures and errors
+found.save("discovery.json")
+```
+
+`Trajectory.steps` holds `observation`, `action`, `thought` and `state`.
+Agents render the trajectories in their own format (`goal`/`thought`/`action`
+for StateAct, `think`/`action` for ReAct), so the same discovery can seed any
+agent. `mode="zero-shot"` disables examples; `env.preamble` is prepended to
+the exploring agent's system prompt and restored afterwards.
+
 Every agent implements:
 
 ```python
@@ -355,6 +399,7 @@ stateact/
   llms.py         # OpenAI-compatible LLM client (requests)
   envs/           # BaseEnv + ALFWorld/TextCraft/ScienceWorld/WebShop wrappers
   main_loop.py    # run an agent on an environment
+  zero_shot.py    # discover trajectories by zero-shot exploration
   parsing.py      # action extraction / observation normalisation
   results.py      # unified summary.csv / episodes.csv + RunLogger
   scoring.py      # score one run

@@ -11,6 +11,7 @@ __all__ = ["WebshopEnv"]
 
 
 class WebshopEnv(BaseEnv):
+    domain = "webshop"
     """Wrap a WebShop client object.
 
     ``client`` must implement ``reset()`` and ``step(action)`` returning

@@ -6,6 +6,7 @@ __all__ = ["TextcraftEnv"]
 
 
 class TextcraftEnv(BaseEnv):
+    domain = "textcraft"
     """Wrap ``textcraft.TextCraft`` with the StateAct env interface."""
 
     def __init__(self, env=None, seed=None):

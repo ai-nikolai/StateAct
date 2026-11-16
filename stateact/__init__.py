@@ -33,7 +33,7 @@ through the public API::
     python -m benchmarks.run --benchmark alfworld --agent stateact ...
 """
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 from stateact.agents import (  # noqa: E402
     AdaptAgent,
@@ -52,6 +52,8 @@ from stateact.envs import (  # noqa: E402
 )
 from stateact.llms import LLM  # noqa: E402
 from stateact.main_loop import main_loop  # noqa: E402
+from stateact import zero_shot  # noqa: E402
+from stateact.zero_shot import DiscoveryResult, Trajectory  # noqa: E402
 
 __all__ = [
     "add_repo_root_to_path",
@@ -69,6 +71,9 @@ __all__ = [
     "TextcraftEnv",
     "WebshopEnv",
     "main_loop",
+    "zero_shot",
+    "Trajectory",
+    "DiscoveryResult",
 ]
 
 

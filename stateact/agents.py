@@ -47,8 +47,13 @@ class BaseAgent:
                  system_prompt="", format_instructions="", stop=None,
                  max_turns=3, verbose=False, keep_n_context=-1,
                  history_format="labelled", turn_start="<turn>",
-                 turn_end="</turn>"):
+                 turn_end="</turn>", mode="few-shot", trajectories=None):
         self.llm = llm
+        self.mode = mode
+        self.zero_shot = str(mode).lower().replace("_", "-") in (
+            "zero-shot", "zeroshot", "zero"
+        )
+        self.trajectories = trajectories
         self.example_trajectories = example_trajectories or ""
         self.prompt_order = list(prompt_order or self.default_prompt_order)
         self.system_prompt = system_prompt
@@ -86,7 +91,54 @@ class BaseAgent:
             f"{key}: {state.get(key, 'None')}" for key in self.prompt_order
         )
 
+    # -- trajectories ---------------------------------------------------
+    @staticmethod
+    def _trajectory_steps(trajectory):
+        if isinstance(trajectory, dict):
+            steps = trajectory.get("steps") or trajectory.get("interactions")
+        else:
+            steps = (
+                getattr(trajectory, "steps", None)
+                or getattr(trajectory, "interactions", None)
+            )
+        return list(steps or [])
+
+    def format_trajectory(self, trajectory):
+        """Render one discovered trajectory in this agent's output format."""
+        blocks = []
+        for step in self._trajectory_steps(trajectory):
+            if not isinstance(step, dict):
+                continue
+            raw_state = step.get("state")
+            state = dict(raw_state) if isinstance(raw_state, dict) else {}
+            thought = step.get("thought") or state.get("thought")
+            if thought:
+                state.setdefault("thought", thought)
+            if step.get("goal"):
+                state.setdefault("goal", step["goal"])
+            state["action"] = step.get("action", "")
+            observation = step.get("observation", "")
+            blocks.append(
+                f"Observation: {observation}\n>" + self.format_state(state)
+            )
+        return "\n\n".join(blocks)
+
+    def format_trajectories(self, trajectories):
+        """Render a list of trajectories (or a DiscoveryResult)."""
+        if hasattr(trajectories, "trajectories"):
+            trajectories = trajectories.trajectories
+        if isinstance(trajectories, (str, bytes)):
+            return trajectories.decode() if isinstance(trajectories, bytes) else trajectories
+        rendered = [self.format_trajectory(item) for item in trajectories]
+        return "\n\n".join(block for block in rendered if block)
+
     def _examples_text(self):
+        if self.zero_shot:
+            return ""
+        if self.trajectories:
+            discovered = self.format_trajectories(self.trajectories)
+            if discovered:
+                return discovered
         examples = self.example_trajectories
         if not examples:
             return ""

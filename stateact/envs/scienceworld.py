@@ -19,6 +19,7 @@ __all__ = ["ScienceWorldEnv"]
 
 
 class ScienceWorldEnv(BaseEnv):
+    domain = "scienceworld"
     """Wrap ``scienceworld.ScienceWorldEnv`` with the StateAct env interface."""
 
     def __init__(self, task_name=None, variation=0, simplification="",

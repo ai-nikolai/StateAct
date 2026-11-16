@@ -12,7 +12,15 @@ class BaseEnv:
         observation = env.step(action)
         while not env.done:
             ...
+
+    ``preamble`` is optional static text that describes the environment (goals,
+    admissible commands, tools) for a zero-shot agent. It is empty here because
+    benchmark-specific wording belongs to the benchmark; wrappers and runners
+    may set it.
     """
+
+    preamble = ""
+    domain = ""
 
     def __init__(self):
         self.done = False

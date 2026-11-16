@@ -100,6 +100,7 @@ class AlfworldAdapter:
 
 
 class AlfworldEnv(BaseEnv):
+    domain = "alfworld"
     """StateAct ``BaseEnv`` wrapper for ALFWorld.
 
     Example::
