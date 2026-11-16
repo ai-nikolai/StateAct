@@ -252,8 +252,25 @@ def run_textcraft(args, llm):
     return logger.finish()
 
 
-def run_scienceworld(args, llm):
+SW_STATEFUL_KEYS = [
+    "goal", "location", "inventory", "thought", "action",
+]
+
+
+def scienceworld_prompt(agent, state_tracking=False):
+    """Return (base_prompt, prompt_order, format_instructions)."""
     from benchmarks.scienceworld_runs import prompts as scienceworld_prompts
+
+    if agent in ("react", "agentbench"):
+        return scienceworld_prompts.REACT_PROMPT, ["thought", "action"], ""
+    prompt_order = (
+        list(SW_STATEFUL_KEYS) if state_tracking
+        else ["goal", "thought", "action"]
+    )
+    return scienceworld_prompts.STATEACT_PROMPT, prompt_order, None
+
+
+def run_scienceworld(args, llm):
     from benchmarks.scienceworld_runs import splits as scienceworld_splits
 
     env = ScienceWorldEnv(
@@ -282,14 +299,12 @@ def run_scienceworld(args, llm):
         for variation in range(variations):
             observation = env.reset(task_name=task, variation=variation)
             observation = env.describe(observation)
-            if args.agent in ("react", "agentbench"):
-                base_prompt = scienceworld_prompts.REACT_PROMPT
-                prompt_order = ["thought", "action"]
-                format_instructions = ""
-            else:
-                base_prompt = scienceworld_prompts.STATEACT_PROMPT
-                prompt_order = ["goal", "thought", "action"]
-                format_instructions = None
+            base_prompt, prompt_order, format_instructions = (
+                scienceworld_prompt(
+                    args.agent,
+                    state_tracking=getattr(args, "state_tracking", False),
+                )
+            )
             agent = make_agent(
                 args.agent, llm, "", prompt_order, args.keep_n_context,
                 system_prompt=base_prompt,
@@ -340,6 +355,9 @@ def build_parser():
                         help="One ScienceWorld task/variation")
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
+    parser.add_argument("--state-tracking", action="store_true",
+                        help="StateAct on ScienceWorld tracks "
+                             "goal/location/inventory/thought/action")
     parser.add_argument("--dump-history", default=None,
                         help="Write failed episodes' histories to this folder")
     parser.add_argument("--verbose", action="store_true")

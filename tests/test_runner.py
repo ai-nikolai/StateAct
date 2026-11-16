@@ -61,3 +61,18 @@ def test_scienceworld_split_is_24_6_and_disjoint():
     assert splits.tasks_for("test") == splits.TEST_TASKS
     assert splits.tasks_for("all") == splits.ALL_TASKS
     assert len(splits.tasks_for(None)) == 30
+
+
+def test_scienceworld_prompt_state_tracking():
+    from benchmarks.run import SW_STATEFUL_KEYS, scienceworld_prompt
+
+    base, order, fmt = scienceworld_prompt("stateact", state_tracking=True)
+    assert order == SW_STATEFUL_KEYS
+    assert "goal" in base
+    assert fmt is None
+
+    _base, order, _fmt = scienceworld_prompt("stateact", state_tracking=False)
+    assert order == ["goal", "thought", "action"]
+
+    _base, order, _fmt = scienceworld_prompt("react", state_tracking=True)
+    assert order == ["thought", "action"]

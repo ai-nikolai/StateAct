@@ -152,18 +152,21 @@ curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null || {
 
 EXTRA_ARGS=""
 if [ -n "${DUMP_HISTORY:-}" ]; then
-    EXTRA_ARGS="--dump-history ${DUMP_HISTORY}"
+    EXTRA_ARGS="${EXTRA_ARGS} --dump-history ${DUMP_HISTORY}"
 fi
 if [ "${BENCHMARK}" = "webshop" ]; then
-    EXTRA_ARGS="--webshop-url ${WEBSHOP_URL}"
+    EXTRA_ARGS="${EXTRA_ARGS} --webshop-url ${WEBSHOP_URL}"
 fi
 if [ "${BENCHMARK}" = "alfworld" ]; then
-    EXTRA_ARGS="--split ${SPLIT}"
+    EXTRA_ARGS="${EXTRA_ARGS} --split ${SPLIT}"
 fi
 if [ "${BENCHMARK}" = "scienceworld" ]; then
-    EXTRA_ARGS="--scienceworld-variations ${SCIENCEWORLD_VARIATIONS}"
+    EXTRA_ARGS="${EXTRA_ARGS} --scienceworld-variations ${SCIENCEWORLD_VARIATIONS}"
     if [ "${SMOKE}" = "1" ]; then
         EXTRA_ARGS="${EXTRA_ARGS} --smoke"
+    fi
+    if [ "${STATE_TRACKING:-0}" = "1" ]; then
+        EXTRA_ARGS="${EXTRA_ARGS} --state-tracking"
     fi
 fi
 
