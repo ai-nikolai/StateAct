@@ -18,11 +18,15 @@
 
 set -u
 
+# PBS copies the job file to /var/spool/pbs, so "$0" is useless here.
+# The submit helper passes REPO_ROOT explicitly; PBS_O_WORKDIR is $HOME on
+# this cluster and must not be used.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# The job file lives at <repo>/scripts/pbs/, so derive the repo from it.
-# PBS_O_WORKDIR is the home directory on this cluster and must not be used.
-REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
-cd "${REPO_ROOT}" || { echo "error: cannot cd to ${REPO_ROOT}" >&2; exit 1; }
+REPO_ROOT="${REPO_ROOT:-}"
+if [ -z "${REPO_ROOT}" ] && [ -f "${SCRIPT_DIR}/../../benchmarks/run.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+cd "${REPO_ROOT}" || { echo "error: cannot cd to '${REPO_ROOT}' (REPO_ROOT missing?)" >&2; exit 1; }
 if [ ! -f "${REPO_ROOT}/benchmarks/run.py" ]; then
     echo "error: ${REPO_ROOT}/benchmarks/run.py not found (set REPO_ROOT=...)" >&2
     exit 1
