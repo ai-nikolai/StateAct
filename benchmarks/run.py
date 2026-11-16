@@ -80,6 +80,30 @@ def warn_on_error(index, record):
         print(f"warning: episode {index} ended early: {record['error'][:300]}")
 
 
+def dump_episode(args, benchmark, index, agent, record):
+    """Write the agent history for a failed episode, for debugging."""
+    if not args.dump_history:
+        return
+    if record["success"] and not record.get("error"):
+        return
+    import json
+    from pathlib import Path
+
+    out_dir = Path(args.dump_history)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "benchmark": benchmark,
+        "agent": args.agent,
+        "model": args.model,
+        "env_idx": index,
+        "record": {k: v for k, v in record.items() if k != "observation"},
+        "last_observation": record.get("observation"),
+        "history": getattr(agent, "history", []),
+    }
+    path = out_dir / f"{benchmark}_{args.agent}_{index:04d}.json"
+    path.write_text(json.dumps(payload, indent=2))
+
+
 def run_alfworld(args, llm):
     from prompt_builders import generate_prompt_from_example, get_prompt_example
 
@@ -125,6 +149,7 @@ def run_alfworld(args, llm):
             observation=observation, reset=False, verbose=args.verbose,
         )
         warn_on_error(args.start + offset, record)
+        dump_episode(args, "alfworld", args.start + offset, agent, record)
         logger.log_episode(
             env_idx=args.start + offset, env_type=env_type,
             success=record["success"], reward=record["reward"],
@@ -160,6 +185,7 @@ def run_webshop(args, llm):
             observation=observation, reset=False, verbose=args.verbose,
         )
         warn_on_error(args.start + offset, record)
+        dump_episode(args, "webshop", args.start + offset, agent, record)
         logger.log_episode(
             env_idx=args.start + offset,
             success=record["success"], reward=record["reward"],
@@ -194,6 +220,7 @@ def run_textcraft(args, llm):
             observation=observation, reset=False, verbose=args.verbose,
         )
         warn_on_error(env_idx, record)
+        dump_episode(args, "textcraft", env_idx, agent, record)
         logger.log_episode(
             env_idx=env_idx,
             success=record["success"], reward=record["reward"],
@@ -240,6 +267,7 @@ def run_scienceworld(args, llm):
                 observation=observation, reset=False, verbose=args.verbose,
             )
             warn_on_error(episode_index, record)
+            dump_episode(args, "scienceworld", episode_index, agent, record)
             logger.log_episode(
                 env_idx=episode_index,
                 env_type=task,
@@ -274,6 +302,8 @@ def build_parser():
                         help="One ScienceWorld task/variation")
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
+    parser.add_argument("--dump-history", default=None,
+                        help="Write failed episodes' histories to this folder")
     parser.add_argument("--verbose", action="store_true")
     return parser
 

@@ -151,6 +151,9 @@ curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null || {
 }
 
 EXTRA_ARGS=""
+if [ -n "${DUMP_HISTORY:-}" ]; then
+    EXTRA_ARGS="--dump-history ${DUMP_HISTORY}"
+fi
 if [ "${BENCHMARK}" = "webshop" ]; then
     EXTRA_ARGS="--webshop-url ${WEBSHOP_URL}"
 fi
