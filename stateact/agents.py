@@ -46,7 +46,8 @@ class BaseAgent:
     def __init__(self, llm, example_trajectories="", prompt_order=None,
                  system_prompt="", format_instructions="", stop=None,
                  max_turns=3, verbose=False, keep_n_context=-1,
-                 history_format="labelled"):
+                 history_format="labelled", turn_start="<turn>",
+                 turn_end="</turn>"):
         self.llm = llm
         self.example_trajectories = example_trajectories or ""
         self.prompt_order = list(prompt_order or self.default_prompt_order)
@@ -56,13 +57,18 @@ class BaseAgent:
         self.max_turns = max_turns
         self.verbose = verbose
         self.keep_n_context = keep_n_context
-        if history_format not in ("labelled", "raw"):
+        if history_format not in ("labelled", "raw", "turns"):
             raise ValueError(
-                f"history_format must be 'labelled' or 'raw', got {history_format!r}"
+                "history_format must be 'labelled', 'raw' or 'turns', "
+                f"got {history_format!r}"
             )
-        # "raw" reproduces the paper prompts: observations and ">"-prefixed
-        # responses are concatenated with no labels.
+        # "raw" reproduces the ALFWorld/TextCraft paper prompts: observations
+        # and ">"-prefixed responses. "turns" reproduces the WebShop prompt:
+        # every message is wrapped in <turn>...</turn> and the model continues
+        # from a final <turn>.
         self.history_format = history_format
+        self.turn_start = turn_start
+        self.turn_end = turn_end
         self.history = []
         self.state = {}
 
@@ -125,6 +131,14 @@ class BaseAgent:
             parts.append("Examples:\n" + examples)
         if self.format_instructions:
             parts.append(self.format_instructions)
+
+        if self.history_format == "turns":
+            for entry in self._visible_history(current_step_start):
+                parts.append(
+                    f"{self.turn_start}\n{entry['content']}\n{self.turn_end}"
+                )
+            parts.append(self.turn_start)
+            return "\n".join(parts)
 
         labelled = self.history_format == "labelled"
         if labelled:

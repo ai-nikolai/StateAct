@@ -334,3 +334,23 @@ def test_react_agent_strips_echoed_action_marker():
     action, _state = agent.run_step("You are in a room.")
 
     assert action == "go to drawer 1"
+
+
+def test_turns_history_format_wraps_each_message():
+    llm = FakeLLM(["Action: search[q]", "Action: click[Buy Now]"])
+    agent = agents.ReActAgent(
+        llm=llm,
+        system_prompt="PROMPT",
+        format_instructions="",
+        history_format="turns",
+        stop=["</turn>"],
+    )
+
+    action, _state = agent.run_step("obs-one")
+    assert action == "search[q]"
+    agent.run_step("obs-two")
+
+    prompt = llm.prompts[1]
+    assert "<turn>\nobs-one\n</turn>" in prompt
+    assert "<turn>\nAction: search[q]\n</turn>" in prompt
+    assert prompt.endswith("<turn>")

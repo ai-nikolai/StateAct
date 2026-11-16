@@ -55,7 +55,7 @@ TEXTCRAFT_KEYS = ["goal", "thought", "action"]
 
 def make_agent(name, llm, examples, prompt_order, keep_n_context,
                system_prompt="", format_instructions=None,
-               history_format="labelled"):
+               history_format="labelled", stop=None):
     common = dict(
         llm=llm, example_trajectories=examples, prompt_order=prompt_order,
         keep_n_context=keep_n_context, system_prompt=system_prompt,
@@ -63,6 +63,8 @@ def make_agent(name, llm, examples, prompt_order, keep_n_context,
     )
     if format_instructions is not None:
         common["format_instructions"] = format_instructions
+    if stop is not None:
+        common["stop"] = stop
     if name == "react":
         return ReActAgent(**common)
     if name == "agentbench":
@@ -153,7 +155,8 @@ def run_alfworld(args, llm):
         logger.log_episode(
             env_idx=args.start + offset, env_type=env_type,
             success=record["success"], reward=record["reward"],
-            steps=record["steps"], details={"env_type": env_type},
+            steps=record["steps"], error=record["error"] or "",
+            done=record["done"], details={"env_type": env_type},
         )
     return logger.finish()
 
@@ -178,7 +181,7 @@ def run_webshop(args, llm):
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
-            history_format="raw",
+            history_format="turns", stop=["</turn>"],
         )
         record = run_episode(
             agent, env, max_steps=args.max_steps,
@@ -189,7 +192,8 @@ def run_webshop(args, llm):
         logger.log_episode(
             env_idx=args.start + offset,
             success=record["success"], reward=record["reward"],
-            steps=record["steps"],
+            steps=record["steps"], error=record["error"] or "",
+            done=record["done"],
         )
     return logger.finish()
 
@@ -224,7 +228,8 @@ def run_textcraft(args, llm):
         logger.log_episode(
             env_idx=env_idx,
             success=record["success"], reward=record["reward"],
-            steps=record["steps"], details={"task": env.task[:500]},
+            steps=record["steps"], error=record["error"] or "",
+            done=record["done"], details={"task": env.task[:500]},
         )
     return logger.finish()
 
@@ -276,7 +281,8 @@ def run_scienceworld(args, llm):
                 env_idx=episode_index,
                 env_type=task,
                 success=record["success"], reward=record["reward"],
-                steps=record["steps"],
+                steps=record["steps"], error=record["error"] or "",
+                done=record["done"],
                 details={"task": task, "variation": variation, "score": env.score},
             )
             episode_index += 1
