@@ -97,9 +97,7 @@ decisions behind it. It is meant to be updated as follow-up work lands.
 | Dependency | Where | Needed for | Status |
 | --- | --- | --- | --- |
 | `llamp` | was in `benchmarks/alfworld_runs/requirements.txt` | agent classes, history/save, token counts | **Removed**; replaced by `stateact/agents.py`. |
-| `vllm` | benchmark requirements | local HuggingFace models | Kept; optional `.[local]` extra, lazy import. |
-| `transformers` | vLLM tokenizer | local models | Kept; optional `.[local]` extra. |
-| `tiktoken` | token logging for API models | exact token counts | Optional; falls back to `len(text) // 4`. |
+| `vllm` | benchmark requirements / cluster jobs | serving a local model over HTTP | Kept; not imported by the library. |
 | `openai` / `anthropic` / `cohere` / `cerebras-cloud-sdk` | were used by `llamp` | API agents | **Removed.** All API calls go through `requests`. |
 | `pandas` | `stateact.analysis` | result analysis | Optional via `.[score]` / `.[dev]`. |
 | `pyyaml` | benchmark configs | ALFWorld YAML | Optional. |
@@ -107,41 +105,33 @@ decisions behind it. It is meant to be updated as follow-up work lands.
 | `textcraft` | `benchmarks/textcraft_runs/requirements.txt` | benchmark environment | Kept. |
 | `requests`, `beautifulsoup4`, `requests_unixsocket2` | `stateact.agents`, `benchmarks/webshop_runs/` | URL models + WebShop client | Kept. |
 
-## LLamp replacement (implemented)
+## Model access (implemented)
 
-`stateact/agents.py` keeps only the surface StateAct uses:
+There is one model path: :class:`stateact.llms.LLM`, a small
+OpenAI-compatible client built on ``requests``.
 
 ```
-BaseAgent / BaseLLMAgent
-  history, reset, save, update_save_path, update_latest_history,
-  set_base_prompt_and_reset, count_tokens, act()
-URLAgent
-  one requests.post helper, chat or legacy completions layout
-VLLMChatAgent
-  lazy vllm + transformers, sampling params, tokenizer-based counts
-ManualAgent
-  input() for debugging
+LLM(model, url=...)
+  .chat(messages, stop=..., max_tokens=...)
+  .complete(prompt, stop=...)
+  __call__(prompt, stop=...)          # used by every agent
 ```
 
-The legacy provider names are thin `URLAgent` subclasses that only set a
-default endpoint and key environment variable. OpenAI, Anthropic, Cohere,
-NVIDIA and Cerebras all expose OpenAI-compatible endpoints; the exact same
-`url_chat` / `url_completion` functions are also used by the WebShop and
-TextCraft scripts, so no SDK is needed anywhere.
-
-A custom endpoint can be used without touching the registry:
+``url`` may be a base URL (``http://host:8000/v1``) or a full endpoint. The
+same client talks to a local vLLM server or a remote OpenAI-compatible API;
+there are no provider SDKs. The benchmark runner wires it up:
 
 ```bash
-python3 alfworld_run.py --agent stateact --llm_type URLChat \
+python benchmarks/run.py --benchmark alfworld --agent stateact \
     --model my-model \
-    --llm_url http://localhost:8000/v1/chat/completions \
-    --llm_api_key_env MY_API_KEY_ENV \
-    ...
+    --url https://api.example.com/v1 \
+    --api-key-env MY_API_KEY \
+    --trial-name api_test
 ```
 
-Token counts match the previous code when `tiktoken` is installed; without it
-the character-based fallback is used for logging only. The resampling path
-(`OpenAIChatTextSampling`) and prompt assembly are unchanged.
+The old provider-specific backends, in-process vLLM agents and
+``model_registry`` were removed; ``vllm`` is only used to *serve* a model in
+the cluster jobs.
 
 ## CI
 
