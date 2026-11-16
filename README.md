@@ -88,47 +88,65 @@ results = main_loop(agent, env, num_runs=1, preserve_context=False)
 
 ### Zero-shot discovery
 
-`zero_shot.discover` lets an agent explore an environment, keeps the episodes
-that worked, and turns them into examples for the next agent:
+`zero_shot.discover` samples an environment with a zero-shot agent, returns
+every attempt as a trajectory, and lets you seed the next agent with the ones
+that worked:
 
 ```python
 from stateact import LLM, StateActAgent, zero_shot, main_loop
 
 llm = LLM("Qwen/Qwen2.5-14B-Instruct", url="http://localhost:8000/v1")
 train_env = AlfworldEnv("train")
-train_env.preamble = "You are in a text-based household... commands: go to X, take X from Y, ..."
+train_env.preamble = "You are in a text-based household... commands: go to X, ..."
 
 explorer = StateActAgent(llm=llm, mode="zero-shot",
                          system_prompt=train_env.preamble)
 found = zero_shot.discover(
     explorer, train_env,
     total_attempts=20,      # episodes to try
-    total_envs=10,          # distinct env indices (attempt % total_envs)
-    strategy="simple",      # only strategy so far
+    total_envs=10,          # env indices for bootstrap; metadata for simple
+    strategy="bootstrap",   # or "simple"
     max_steps=50,
-    annotate="auto",        # fill missing thoughts retrospectively
-    keep="successful",      # or "all"
+    annotate="auto",        # fill thoughts the agent did not produce
+    extract_state="auto",   # batched JSON state when the agent has none
 )
 
-agent = StateActAgent(llm=llm, trajectories=found.trajectories)
+agent = StateActAgent(llm=llm, trajectories=found.successful)
 results = main_loop(agent, train_env, num_runs=10)
+# then evaluate `agent` on the test split
 ```
+
+Strategies:
+
+| Strategy | Behaviour |
+| --- | --- |
+| `simple` | `total_attempts` fresh `env.reset()` episodes; nothing fed back |
+| `bootstrap` | `total_attempts` episodes over `total_envs` indices; every success is immediately added to the explorer's own examples (needs `total_attempts >= total_envs`) |
 
 `found` is a `DiscoveryResult` and behaves like a dict:
 
 ```python
-found["trajectories"]   # list[Trajectory], each with task/steps/success/reward
+found["trajectories"]   # all attempts, each with task/steps/success/reward
+found["successful"]     # only the successful ones (used for seeding)
 found["success_rate"]   # successes / total_attempts
 found["metadata"]       # domain, agent, steps, tokens, duration, successes, ...
-found["attempts"]       # every attempt, including failures and errors
+found["attempts"]       # per-attempt rows, including errors
 found.save("discovery.json")
 ```
 
 `Trajectory.steps` holds `observation`, `action`, `thought` and `state`.
-Agents render the trajectories in their own format (`goal`/`thought`/`action`
-for StateAct, `think`/`action` for ReAct), so the same discovery can seed any
-agent. `mode="zero-shot"` disables examples; `env.preamble` is prepended to
-the exploring agent's system prompt and restored afterwards.
+Agents render trajectories in their own format (`goal`/`thought`/`action` for
+StateAct, `think`/`action` for ReAct), so one discovery can seed any agent.
+
+**State extraction.** StateAct already emits a state every turn, so nothing
+extra happens. ReAct/AgentBench do not, so `extract_state="auto"` asks the
+model for a compact JSON state after each trajectory (one batched call per
+trajectory, not per step) whenever some step has no state. Set it to `False`
+to skip those calls.
+
+`mode="zero-shot"` disables examples, and `env.preamble` is prepended to the
+exploring agent's system prompt and restored afterwards. Benchmark preambles
+live in `benchmarks/preambles.py`.
 
 Every agent implements:
 

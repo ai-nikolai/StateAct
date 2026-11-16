@@ -52,13 +52,14 @@ def make_agent(responses, **kwargs):
     )
 
 
-def test_discover_keeps_successful_trajectories():
+def test_discover_returns_all_trajectories_and_successes():
     agent = make_agent(["goal: g\nthought: t\naction: solve"] * 4)
     result = zero_shot.discover(
         agent, FakeEnv(), total_attempts=2, total_envs=2, max_steps=3,
     )
 
     assert len(result.trajectories) == 2
+    assert len(result.successful) == 2
     assert result.success_rate == 1.0
     assert result["metadata"]["successes"] == 2
     assert result["metadata"]["domain"] == "test-domain"
@@ -68,45 +69,64 @@ def test_discover_keeps_successful_trajectories():
     assert result.trajectories[0].task == "task-1"
 
 
-def test_discover_revisits_envs_when_attempts_exceed_envs():
-    agent = make_agent(
-        ["goal: g\nthought: t\naction: solve"] * 8
-    )
+def test_simple_ignores_total_envs():
+    agent = make_agent(["goal: g\nthought: t\naction: solve"] * 8)
     result = zero_shot.discover(
-        agent, FakeEnv(), total_attempts=4, total_envs=2, max_steps=3,
+        agent, FakeEnv(), total_attempts=4, total_envs=2, strategy="simple",
+        max_steps=3,
+    )
+
+    assert [item["env_index"] for item in result.attempts] == [0, 1, 2, 3]
+
+
+def test_bootstrap_revisits_envs():
+    agent = make_agent(["goal: g\nthought: t\naction: solve"] * 8)
+    result = zero_shot.discover(
+        agent, FakeEnv(), total_attempts=4, total_envs=2, strategy="bootstrap",
+        max_steps=3,
     )
 
     assert [item["env_index"] for item in result.attempts] == [0, 1, 0, 1]
 
 
-def test_discover_drops_failures_by_default():
+def test_bootstrap_reseeds_the_explorer_with_successes():
+    llm = FakeLLM(["goal: g\nthought: t\naction: solve"] * 4)
+    agent = StateActAgent(llm=llm, mode="zero-shot")
+
+    zero_shot.discover(
+        agent, FakeEnv(), total_attempts=2, total_envs=1,
+        strategy="bootstrap", max_steps=3,
+    )
+
+    # The second attempt sees the first successful trajectory in its prompt.
+    assert "action: solve" in llm.prompts[-1]
+    assert agent.zero_shot is True
+
+
+def test_failures_are_returned_but_not_in_successful():
     agent = make_agent(["goal: g\nthought: t\naction: wait"] * 4)
     result = zero_shot.discover(
         agent, FakeEnv(solve_at=1), total_attempts=1, total_envs=1, max_steps=2,
     )
 
-    assert result.trajectories == []
-    assert result.success_rate == 0.0
-    assert result["metadata"]["failures"] == 1
-
-
-def test_discover_keeps_failures_when_asked():
-    agent = make_agent(["goal: g\nthought: t\naction: wait"] * 4)
-    result = zero_shot.discover(
-        agent, FakeEnv(solve_at=1), total_attempts=1, total_envs=1,
-        max_steps=2, keep="all",
-    )
-
     assert len(result.trajectories) == 1
     assert result.trajectories[0].success is False
+    assert result.successful == []
+    assert result.success_rate == 0.0
+    assert result["metadata"]["failures"] == 1
 
 
 def test_discover_validates_attempt_budget():
     agent = make_agent([])
     with pytest.raises(ValueError):
-        zero_shot.discover(agent, FakeEnv(), total_attempts=2, total_envs=3)
+        zero_shot.discover(agent, FakeEnv(), total_attempts=0, total_envs=1)
     with pytest.raises(ValueError):
         zero_shot.discover(agent, FakeEnv(), total_attempts=1, total_envs=0)
+    with pytest.raises(ValueError):
+        zero_shot.discover(
+            agent, FakeEnv(), total_attempts=2, total_envs=3,
+            strategy="bootstrap",
+        )
     with pytest.raises(NotImplementedError):
         zero_shot.discover(agent, FakeEnv(), strategy="beam")
 
@@ -142,13 +162,13 @@ def test_discover_annotates_missing_thoughts():
     assert step["thought"] == "Because solving is the goal."
 
 
-def test_discover_can_extract_state():
+def test_discover_extracts_state_with_one_batched_call():
     class BareAgent:
         def __init__(self):
             self.llm = FakeLLM([
                 "Because solving is the goal.",
-                '{"location": "lab", "progress": "half"}',
-            ] * 4)
+                '[{"location": "lab", "progress": "half"}]',
+            ])
             self.system_prompt = ""
 
         def reset(self):
@@ -159,13 +179,21 @@ def test_discover_can_extract_state():
 
     result = zero_shot.discover(
         BareAgent(), FakeEnv(), total_attempts=1, total_envs=1, max_steps=1,
-        extract_state=True,
     )
 
     assert result.trajectories[0].steps[0]["state"] == {
         "location": "lab",
         "progress": "half",
     }
+
+
+def test_state_extraction_is_skipped_when_the_agent_provides_state():
+    agent = make_agent(["goal: g\nthought: t\naction: solve"] * 2)
+    zero_shot.discover(
+        agent, FakeEnv(), total_attempts=1, total_envs=1, max_steps=1,
+    )
+
+    assert len(agent.llm.prompts) == 1
 
 
 def test_discover_saves_json(tmp_path):
@@ -180,6 +208,7 @@ def test_discover_saves_json(tmp_path):
     payload = json.loads(path.read_text())
     assert payload["success_rate"] == 1.0
     assert payload["trajectories"][0]["steps"][0]["action"] == "solve"
+    assert payload["successful"][0]["success"] is True
     assert result.to_dict()["metadata"]["agent"] == "StateActAgent"
 
 
@@ -223,6 +252,7 @@ def test_discovery_result_is_mapping_like():
     )
 
     assert result["metadata"] == {"a": 1}
+    assert result["successful"] == []
     assert len(result) == 0
     assert list(result) == []
 

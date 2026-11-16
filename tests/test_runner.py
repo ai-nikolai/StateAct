@@ -31,3 +31,12 @@ def test_scienceworld_react_prompt_is_the_agentboard_prompt():
     assert "ACTION: look around" in prompts.REACT_EXAMPLES
     assert "Here is an example:" in prompts.REACT_PROMPT
     assert "goal: <the task restated>" in prompts.STATEACT_PROMPT
+
+
+def test_benchmark_preambles_are_available():
+    from benchmarks.preambles import get_preamble
+
+    for benchmark in ("alfworld", "webshop", "textcraft", "scienceworld"):
+        preamble = get_preamble(benchmark)
+        assert isinstance(preamble, str)
+        assert len(preamble) > 40
