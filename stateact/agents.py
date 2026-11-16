@@ -163,8 +163,10 @@ class BaseAgent:
         """
         stripped = response.lstrip()
         if stripped.startswith(">"):
-            return stripped[1:].lstrip("\n")
-        return response
+            stripped = stripped[1:]
+        if stripped.startswith(">"):
+            stripped = stripped[1:]
+        return stripped
 
     # -- agent loop -----------------------------------------------------
     def reset(self):
@@ -179,8 +181,7 @@ class BaseAgent:
             response = self._call_llm(prompt)
             if self.verbose:
                 print(response)
-            if self.history_format == "raw":
-                response = self._strip_prompt_marker(response)
+            response = self._strip_prompt_marker(response)
             parsed = self.parse_response(response)
             parsed_state = parsed.get("state", "")
             if isinstance(parsed_state, dict):

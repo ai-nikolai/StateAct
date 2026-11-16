@@ -322,3 +322,15 @@ def test_raw_history_strips_echoed_prompt_marker():
     prompt = llm.prompts[1]
     assert ">>action: a2" not in prompt
     assert "obs-one\n>action: a1\nobs-two\n>" in prompt
+
+
+def test_react_agent_strips_echoed_action_marker():
+    llm = FakeLLM(["think: search the room.", "> go to drawer 1"])
+    agent = agents.ReActAgent(
+        llm=llm, system_prompt="PROMPT", format_instructions="",
+        history_format="raw",
+    )
+
+    action, _state = agent.run_step("You are in a room.")
+
+    assert action == "go to drawer 1"
