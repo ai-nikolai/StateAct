@@ -73,7 +73,10 @@ esac
 
 RESULTS_FOLDER="${RESULTS_FOLDER:-${REPO_ROOT}/benchmarks/${BENCHMARK}_runs/results/zero_shot}"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
-TRIAL_NAME="${TRIAL_NAME:-${BENCHMARK}_${AGENT}_${VARIANT}_${TIMESTAMP}}"
+STATE_TRACKING="${STATE_TRACKING:-0}"
+TRIAL_SUFFIX=""
+[ "${STATE_TRACKING}" = "1" ] && TRIAL_SUFFIX="_statetracking"
+TRIAL_NAME="${TRIAL_NAME:-${BENCHMARK}_${AGENT}_${VARIANT}${TRIAL_SUFFIX}_${TIMESTAMP}}"
 WEBSHOP_SIMG="${WEBSHOP_SIMG:-${REPO_ROOT}/benchmarks/webshop_runs/webshop.simg}"
 
 echo "Job:        ${PBS_JOBID:-local}"
@@ -190,6 +193,7 @@ RUN_ARGS=(
 [ -n "${TRAIN_SPLIT}" ] && RUN_ARGS+=(--train-split "${TRAIN_SPLIT}")
 [ -n "${EVAL_SPLIT}" ] && RUN_ARGS+=(--eval-split "${EVAL_SPLIT}")
 [ -n "${WEBSHOP_URL}" ] && RUN_ARGS+=(--webshop-url "${WEBSHOP_URL}")
+[ "${STATE_TRACKING}" = "1" ] && RUN_ARGS+=(--state-tracking)
 
 python3 benchmarks/run_zero_shot.py "${RUN_ARGS[@]}"
 

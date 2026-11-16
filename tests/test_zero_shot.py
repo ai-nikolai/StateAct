@@ -285,3 +285,21 @@ def test_discovery_result_trajectories_are_objects():
 
     assert isinstance(result["trajectories"][0], zero_shot.Trajectory)
     assert isinstance(result.to_dict()["trajectories"][0], dict)
+
+
+def test_extract_state_true_annotates_even_when_agent_has_state():
+    llm = FakeLLM([
+        "goal: g\nthought: t\naction: solve",
+        '[{"location": "lab", "inventory": "none"}]',
+    ])
+    agent = StateActAgent(llm=llm, mode="zero-shot")
+
+    result = zero_shot.discover(
+        agent, FakeEnv(), total_attempts=1, total_envs=1, max_steps=1,
+        extract_state=True,
+    )
+
+    step = result.trajectories[0].steps[0]
+    assert step["state"]["location"] == "lab"
+    assert step["state"]["inventory"] == "none"
+    assert len(llm.prompts) == 2

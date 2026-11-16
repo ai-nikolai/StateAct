@@ -152,3 +152,37 @@ def test_evaluate_logs_every_episode_and_uses_stop_hook():
     assert len(logger.rows) == 2
     assert all(row["success"] for row in logger.rows)
     assert logger.rows[0]["details"]["task"] == "Crafting commands"
+
+
+def test_state_tracking_prompt_and_trajectory_rendering():
+    agent = make_agent(
+        "scienceworld", "stateact", FakeLLM(), "P", state_tracking=True,
+    )
+    assert agent.prompt_order == [
+        "goal", "location", "inventory", "thought", "action",
+    ]
+
+    react = make_agent(
+        "scienceworld", "react", FakeLLM(), "P", state_tracking=True,
+    )
+    assert react.prompt_order == ["thought", "action"]
+
+    trajectory = zero_shot.Trajectory(
+        task="task",
+        steps=[{
+            "observation": "You are in the kitchen.",
+            "action": "open fridge",
+            "thought": "the water is inside",
+            "state": {"goal": "boil water", "location": "kitchen",
+                      "inventory": "none"},
+        }],
+        success=True,
+    )
+    learned = make_agent(
+        "scienceworld", "stateact", FakeLLM(), "P",
+        trajectories=[trajectory], state_tracking=True,
+    )
+    prompt = learned._examples_text()
+    assert "location: kitchen" in prompt
+    assert "inventory: none" in prompt
+    assert "action: open fridge" in prompt

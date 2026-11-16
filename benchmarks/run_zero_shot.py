@@ -53,6 +53,7 @@ WEBSHOP_KEYS = [
     "goal", "current_location", "current_selection", "thought", "action",
 ]
 AGENT_KEYS = ["goal", "thought", "action"]
+STATEFUL_KEYS = ["goal", "location", "inventory", "thought", "action"]
 
 DEFAULTS = {
     "alfworld": {"max_steps": 50, "eval_envs": 134},
@@ -82,14 +83,17 @@ TEXTCRAFT_DISCOVERY_SEED = 100
 
 
 def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
-               zero_shot=False):
+               zero_shot=False, state_tracking=False):
     """Build the benchmark agent used for exploration and evaluation."""
     config = AGENT_CONFIG[benchmark]
+    prompt_order = config["prompt_order"]
+    if state_tracking and name == "stateact":
+        prompt_order = STATEFUL_KEYS
     common = {
         "llm": llm,
         "system_prompt": system_prompt,
         "trajectories": trajectories,
-        "prompt_order": config["prompt_order"],
+        "prompt_order": prompt_order,
         "history_format": config["history_format"],
     }
     if config.get("stop"):
@@ -241,6 +245,9 @@ def build_parser():
     parser.add_argument("--train-split", default=None)
     parser.add_argument("--eval-split", default=None)
     parser.add_argument("--webshop-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--state-tracking", action="store_true",
+                        help="Annotate trajectories with a state and ask "
+                             "StateAct to track goal/location/inventory")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
@@ -275,6 +282,7 @@ def main(argv=None):
         discovery_env.preamble = preamble
         explorer = make_agent(
             args.benchmark, args.agent, llm, preamble, zero_shot=True,
+            state_tracking=args.state_tracking,
         )
         discovery = zero_shot.discover(
             explorer,
@@ -283,6 +291,7 @@ def main(argv=None):
             total_envs=args.train_envs,
             strategy=args.variant,
             max_steps=args.max_steps,
+            extract_state=True if args.state_tracking else "auto",
             reset_env=discovery_reset(args.benchmark, args),
             verbose=args.verbose,
         )
@@ -318,6 +327,7 @@ def main(argv=None):
             args.benchmark, args.agent, llm, preamble,
             trajectories=successful or None,
             zero_shot=not successful,
+            state_tracking=args.state_tracking,
         )
 
     evaluate(agent_factory, eval_env, args.benchmark, args, logger)
@@ -328,6 +338,7 @@ def main(argv=None):
             "attempts": args.attempts if args.variant != "zero-shot" else 0,
             "train_envs": args.train_envs if args.variant != "zero-shot" else 0,
             "trajectories": len(successful),
+            "state_tracking": bool(args.state_tracking),
         },
     )
     print(json.dumps(result, indent=2))
