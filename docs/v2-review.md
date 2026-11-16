@@ -6,15 +6,15 @@ decisions behind it. It is meant to be updated as follow-up work lands.
 ## Follow-up work landed in this branch
 
 - `llamp` and every provider SDK were removed from the shared code.
-  `stateact/backends.py` has the benchmark backends: local vLLM, one
-  `requests`-based URL backend for OpenAI-compatible endpoints, and Manual.
+  `stateact/agents.py` has the reasoning agents and `stateact/llms.py` the
+  single OpenAI-compatible URL client.
 - Every agent supports `keep_n_context` (`-1` = all history, `0` = current
   observation only, `n` = last n interaction pairs); prompt examples are kept.
 - The standalone library exports `LLM`, `BaseAgent`, `ReActAgent`,
   `AgentBenchAgent`, `StateActAgent` (string/JSON), `ReflexionAgent`,
   `AdaptAgent`, `BaseEnv`, `AlfworldEnv`, `TextcraftEnv`, `ScienceWorldEnv` and `main_loop`.
 - ALFWorld prompt builders and the benchmark model registry now live in
-  `alfworld_runs/`; the library itself has no benchmark prompt content.
+  `benchmarks/alfworld_runs/`; the library itself has no benchmark prompt content.
 - Provider aliases such as `OpenAIChatText` remain available for the
   benchmark experiment tables and command lines.
 - `stateact.analysis` loads the unified result format for all three
@@ -28,7 +28,9 @@ decisions behind it. It is meant to be updated as follow-up work lands.
   `<results_folder>/<trial>/` via `stateact.results.RunLogger`. Common columns
   are identical; benchmark-specific values live in a `details` JSON column.
 - `scripts/pbs/` holds A100 jobs for ALFWorld, WebShop and TextCraft, with
-  `scripts/submit_pbs.sh` as the submission helper.
+  `scripts/submit_library.sh` as the submission helper.
+- Benchmark code now lives under `benchmarks/` and runs only through the
+  new library (`benchmarks/run.py`); the old agent loops were removed.
 - The benchmark notebooks now live under top-level `analysis/` and use
   `stateact.analysis`; the old notebooks were removed (available on the old
   branch).
@@ -37,23 +39,21 @@ decisions behind it. It is meant to be updated as follow-up work lands.
   reads, and the benchmark is pinned to `alfworld==0.4.2`,
   `textworld==1.7.0`, `fast-downward-textworld==20.6.4` (verified).
 - CI now covers agents (mocked HTTP, fake vLLM), analysis and the experiment
-  tables: 194 tests, no network/GPU/API key.
+  tables: 147 tests, no network/GPU/API key.
 - Reproduction check with Qwen2.5-14B-Instruct:
   - ALFWorld (seed 42): **0.776119** (104/134), paper **0.78**.
   - WebShop (no seed): **0.34** (34/100), paper **0.33**.
   - TextCraft (no seed, depth 1): **0.36** (36/100), paper **0.37**.
   This also uncovered and fixed a history-prefix regression in
-  `stateact.backends` (`update_latest_history` must update the model context).
+  `stateact.agents` (`update_latest_history` must update the model context).
 
 ## What v2 already does well
 
 - `stateact/agents.py`, `stateact/llms.py`, `stateact/envs/base.py`,
-  `stateact/parsing.py`, `stateact/scoring.py` and `stateact/run_config.py` are
+  `stateact/parsing.py`, `stateact/scoring.py` and `stateact/analysis` are
   importable without ALFWorld, vLLM or an API key.
-- The named-experiment shell registries were replaced by `experiments/*.yaml`
-  plus a single runner. The argv recorded in the YAML was extracted from the
-  old scripts, so the interfaces of `run_alfworld_eval.sh` / `run_webshop.sh`
-  are unchanged.
+- The old shell experiment registries and `run_config.py` were removed; the
+  generic library runner is `benchmarks/run.py`.
 - The core package (`import stateact`) only uses the standard library. pandas
   and PyYAML are optional (`.[score]`, `.[yaml]`).
 
@@ -64,8 +64,8 @@ decisions behind it. It is meant to be updated as follow-up work lands.
    `cerebras.cloud.sdk`. If any one SDK was missing, importing the package
    failed, so *all* API providers - including OpenAI - became unavailable.
    None of those SDKs were declared by `llamp` or by
-   `alfworld_runs/requirements.txt`. Removed in this branch.
-2. **`llamp` pinned `vllm==0.6.6.post1`.** `webshop_runs/requirements.txt`
+   `benchmarks/alfworld_runs/requirements.txt`. Removed in this branch.
+2. **`llamp` pinned `vllm==0.6.6.post1`.** `benchmarks/webshop_runs/requirements.txt`
    requires `vllm>=0.7.1`, so the ALFWorld and WebShop environments could not
    be installed together. Removing `llamp` removes the forced pin.
 3. **TextCraft requirements were incomplete.** The scripts import `tqdm`,
@@ -80,10 +80,10 @@ decisions behind it. It is meant to be updated as follow-up work lands.
    The ALFWorld loop only assigned `actual_action` for `ours-text`, even
    though `OUR_TEXT_PROMPTS` also covers `stateact` and `act`. Fixed.
 6. **Prompt files were opened relative to the process cwd.** This worked only
-   when the scripts were launched from inside `alfworld_runs/`. The path is
+   when the scripts were launched from inside `benchmarks/alfworld_runs/`. The path is
    now resolved relative to the module, so tests and tooling can import the
    prompt builders from the repository root.
-7. **Mutable default arguments** in `alfworld_runs/prompt_builders.py`
+7. **Mutable default arguments** in `benchmarks/alfworld_runs/prompt_builders.py`
    (`keys_to_use=[]`, `key_renaming={}`) were replaced with `None` defaults.
 8. **Two recorded experiments were already broken upstream.** ALFWorld
    `eval_mix` contained `--trial_namen`, and WebShop `webshop_local` passed
@@ -96,16 +96,16 @@ decisions behind it. It is meant to be updated as follow-up work lands.
 
 | Dependency | Where | Needed for | Status |
 | --- | --- | --- | --- |
-| `llamp` | was in `alfworld_runs/requirements.txt` | agent classes, history/save, token counts | **Removed**; replaced by `stateact/agents.py`. |
+| `llamp` | was in `benchmarks/alfworld_runs/requirements.txt` | agent classes, history/save, token counts | **Removed**; replaced by `stateact/agents.py`. |
 | `vllm` | benchmark requirements | local HuggingFace models | Kept; optional `.[local]` extra, lazy import. |
 | `transformers` | vLLM tokenizer | local models | Kept; optional `.[local]` extra. |
 | `tiktoken` | token logging for API models | exact token counts | Optional; falls back to `len(text) // 4`. |
 | `openai` / `anthropic` / `cohere` / `cerebras-cloud-sdk` | were used by `llamp` | API agents | **Removed.** All API calls go through `requests`. |
-| `pandas` | `stateact.analysis`, scoring | result analysis | Optional via `.[score]` / `.[dev]`. |
-| `pyyaml` | `stateact.run_config` | experiment tables | Optional via `.[yaml]`. |
-| `alfworld`, `fast-downward-textworld`, `textworld` | `alfworld_runs/requirements.txt` | benchmark environment | Kept; inherently benchmark-specific. |
-| `textcraft` | `textcraft_runs/requirements.txt` | benchmark environment | Kept. |
-| `requests`, `beautifulsoup4`, `requests_unixsocket2` | `stateact.agents`, `webshop_runs/` | URL models + WebShop client | Kept. |
+| `pandas` | `stateact.analysis` | result analysis | Optional via `.[score]` / `.[dev]`. |
+| `pyyaml` | benchmark configs | ALFWorld YAML | Optional. |
+| `alfworld`, `fast-downward-textworld`, `textworld` | `benchmarks/alfworld_runs/requirements.txt` | benchmark environment | Kept; inherently benchmark-specific. |
+| `textcraft` | `benchmarks/textcraft_runs/requirements.txt` | benchmark environment | Kept. |
+| `requests`, `beautifulsoup4`, `requests_unixsocket2` | `stateact.agents`, `benchmarks/webshop_runs/` | URL models + WebShop client | Kept. |
 
 ## LLamp replacement (implemented)
 
@@ -152,15 +152,15 @@ the character-based fallback is used for logging only. The resampling path
 - `pytest` on Python 3.9-3.12
 - a wheel/sdist build and import check
 
-The 194 tests cover parsing, prompt dispatch, the experiment tables, scoring,
+The 147 tests cover parsing, prompt dispatch, the benchmark runner, scoring,
 the URL/HTTP agent (mocked), the vLLM agent (fake modules), the analysis
 helpers and the model registry. None of them need ALFWorld, vLLM, an API key
 or a GPU.
 
 ## Cluster jobs
 
-`scripts/pbs/` contains A100 jobs for ALFWorld (Qwen2.5-7B-Instruct) and
-WebShop (Qwen2.5-3B-Instruct). `scripts/submit_pbs.sh` forwards `-v`
-overrides to qsub and writes logs under `logs/pbs/`. The WebShop job starts
-the existing `webshop.simg` with `--writable-tmpfs`, waits for its unix
+`scripts/pbs/library_a100.pbs` starts a vLLM OpenAI server and runs ReAct +
+StateAct on any benchmark. `scripts/submit_library.sh <benchmark>` submits it
+with environment overrides and writes logs under `logs/pbs/`. The WebShop job
+starts the existing `webshop.simg` with `--writable-tmpfs`, waits for its unix
 socket, and cleans everything up on exit.

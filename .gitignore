@@ -1,6 +1,6 @@
 *tmp*
-alfworld_runs/game_logs/*
-alfworld_runs/results/
+benchmarks/alfworld_runs/game_logs/*
+benchmarks/alfworld_runs/results/
 __pycache__
 .pytest_cache/
 .ruff_cache/
@@ -8,18 +8,19 @@ build/
 dist/
 *.egg-info/
 
-webshop_runs/*.img
-webshop_runs/*.simg
-webshop_runs/tmp/
-webshop_runs/webshop_results_*.txt
-webshop_runs/results/*
-webshop_runs/results_test/*
-webshop_runs/*.csv
+benchmarks/webshop_runs/*.img
+benchmarks/webshop_runs/*.simg
+benchmarks/webshop_runs/tmp/
+benchmarks/webshop_runs/webshop_results_*.txt
+benchmarks/webshop_runs/results/*
+benchmarks/webshop_runs/results_test/*
+benchmarks/webshop_runs/*.csv
 
 logs/
 
-alfworld_runs/*.csv
+benchmarks/alfworld_runs/*.csv
 
-textcraft_runs/results/*
+benchmarks/textcraft_runs/results/*
+benchmarks/scienceworld_runs/results/*
 
 env_*

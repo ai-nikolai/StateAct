@@ -1,15 +1,15 @@
 """Few-shot prompt assembly and the ``--agent`` -> prompt-builder dispatch.
 
-Extracted from ``alfworld_runs/alfworld_run.py`` (the format constants,
+Extracted from the original ALFWorld runner (the format constants,
 ``generate_prompt_from_example``, ``save_prompt_file``, ``get_prompt_example``)
-and from ``alfworld_runs/alfworld_ablation_generator.py`` (the six base-example
+and from ``benchmarks/alfworld_runs/alfworld_ablation_generator.py`` (the six base-example
 imports and the three ``ENV_TO_EXAMPLE_MAPPING_*`` tables that differed only by
 which variant index they selected).
 
 Design note
 -----------
 The few-shot *content* stays exactly where it was: the modules under
-``alfworld_runs/prompts/`` are the paper artifacts and are not rewritten here.
+``benchmarks/alfworld_runs/prompts/`` are the paper artifacts and are not rewritten here.
 What this module removes is the duplication around them: one registry
 (:data:`BASE_EXAMPLE_MODULES`) replaces six hard-coded imports and three
 near-identical dicts, and the builders are resolved lazily so that
@@ -190,7 +190,7 @@ def prompt_name_for(agent_type, prompt_ids, keys_to_use=(), version=1):
 def default_alfworld_builders():
     """Resolve the ALFWorld prompt builders.
 
-    These live in ``alfworld_runs/`` as top-level modules (not a package), so
+    These live in ``benchmarks/alfworld_runs/`` as top-level modules (not a package), so
     this import only works when that directory is on ``sys.path`` - which it is
     when the entry points are run as scripts, the documented way.
     """
@@ -200,8 +200,8 @@ def default_alfworld_builders():
     except ImportError as exc:
         raise ImportError(
             "The ALFWorld prompt builders could not be imported. Run the entry "
-            "points from inside alfworld_runs/ (e.g. "
-            "`cd alfworld_runs && python3 alfworld_run.py ...`), or pass "
+            "points from inside benchmarks/alfworld_runs/ (e.g. "
+            "`python -m benchmarks.run ...`), or pass "
             "`builders=` explicitly."
         ) from exc
 

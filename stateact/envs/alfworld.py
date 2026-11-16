@@ -117,8 +117,8 @@ class AlfworldEnv(BaseEnv):
         config_path = config_path or os.environ.get("STATEACT_ALFWORLD_CONFIG")
         if not config_path:
             repo_config = os.path.join(
-                os.path.dirname(__file__), "..", "..", "..",
-                "alfworld_runs", "base_config.yaml",
+                os.path.dirname(__file__), "..", "..",
+                "benchmarks/alfworld_runs", "base_config.yaml",
             )
             config_path = (
                 DEFAULT_CONFIG if os.path.exists(DEFAULT_CONFIG) else repo_config

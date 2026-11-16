@@ -6,8 +6,7 @@ observations.  It is deliberately dependency-free (only the standard library)
 so it can be imported and unit-tested without alfworld or vllm installed.
 
 The functions here were extracted verbatim from
-``alfworld_runs/alfworld_run.py`` so that behaviour is bit-for-bit unchanged;
-``alfworld_run.py`` re-imports them for backwards compatibility.
+the original ALFWorld runner so that behaviour is bit-for-bit unchanged.
 
 Each agent format has its own extractor because the paper compares several:
 

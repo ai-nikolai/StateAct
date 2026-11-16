@@ -19,7 +19,7 @@ def main(argv=None):
 
     alfworld = subparsers.add_parser("alfworld", help="ALFWorld summary")
     alfworld.add_argument("--trial-name", required=True)
-    alfworld.add_argument("--base-folder", default="alfworld_runs/results")
+    alfworld.add_argument("--base-folder", default="benchmarks/alfworld_runs/results")
 
     webshop = subparsers.add_parser("webshop", help="WebShop summary")
     webshop.add_argument("run", help="Run directory containing summary.csv")

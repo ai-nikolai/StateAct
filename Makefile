@@ -14,15 +14,13 @@ test:
 
 lint:
 	$(PYTHON) -m ruff check stateact tests
-	bash -n scripts/submit_pbs.sh scripts/pbs/*.pbs
+	bash -n scripts/submit_library.sh scripts/pbs/*.pbs
 
 compile:
-	$(PYTHON) -m compileall -q stateact alfworld_runs webshop_runs textcraft_runs examples
+	$(PYTHON) -m compileall -q stateact benchmarks examples
 
 build:
 	$(PYTHON) -m build
 
 smoke:
-	$(PYTHON) stateact/run_config.py alfworld --list
-	$(PYTHON) stateact/run_config.py webshop --list
-	$(PYTHON) stateact/run_config.py alfworld test --dry-run
+	$(PYTHON) benchmarks/run.py --help

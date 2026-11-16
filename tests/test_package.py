@@ -23,18 +23,18 @@ def test_add_repo_root_to_path():
 
 
 def test_public_modules_import_without_benchmark_dependencies():
-    import stateact.backends
+    import stateact.agents
     import stateact.analysis
     import stateact.envs
     import stateact.parsing
-    import stateact.run_config
+    import stateact.llms
     import stateact.scoring
 
     assert stateact.parsing.__name__ == "stateact.parsing"
-    assert stateact.backends.__name__ == "stateact.backends"
+    assert stateact.agents.__name__ == "stateact.agents"
     assert stateact.analysis.__name__ == "stateact.analysis"
     assert stateact.envs.__name__ == "stateact.envs"
-    assert stateact.run_config.__name__ == "stateact.run_config"
+    assert stateact.llms.__name__ == "stateact.llms"
     assert stateact.scoring.__name__ == "stateact.scoring"
 
 

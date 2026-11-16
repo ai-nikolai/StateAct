@@ -3,9 +3,9 @@
 Thin CLI wrapper: the scoring logic lives in ``stateact.scoring`` so the same
 aggregation can be reused by the WebShop / TextCraft analysis notebooks.
 
-Usage (from anywhere; paths are resolved relative to ``alfworld_runs/``):
+Usage (from anywhere; paths are resolved relative to ``benchmarks/alfworld_runs/``):
 
-    python3 alfworld_runs/get_score.py --trial_name "baseline_14B"
+    python3 benchmarks/alfworld_runs/get_score.py --trial_name "baseline_14B"
 
 Expected output:
 

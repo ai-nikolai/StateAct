@@ -1,6 +1,6 @@
 """StateAct ``BaseEnv`` wrapper for a WebShop client.
 
-The WebShop server client lives in ``webshop_runs/run_webshop_adapted.py``
+The WebShop server client lives in ``benchmarks/webshop_runs/env.py``
 because it is tied to the environment image and HTTP helpers. This wrapper
 adapts any client that exposes ``reset()`` and ``step(action)``.
 """
@@ -22,7 +22,7 @@ class WebshopEnv(BaseEnv):
         if client is None:
             raise ValueError(
                 "WebshopEnv needs a client. Use the client from "
-                "webshop_runs/run_webshop_adapted.py, or construct "
+                "benchmarks/webshop_runs/env.py, or construct "
                 "WebshopEnv(client=...) after starting the WebShop server."
             )
         self.client = client
@@ -35,6 +35,7 @@ class WebshopEnv(BaseEnv):
             observation, info = result, {}
         self.reward = 0.0
         self.done = False
+        self.success = False
         self.info = info or {}
         return observation
 
@@ -42,5 +43,6 @@ class WebshopEnv(BaseEnv):
         observation, reward, done, info = self.client.step(action)
         self.reward = float(reward)
         self.done = bool(done)
+        self.success = bool(self.done and self.reward >= 1.0)
         self.info = info
         return observation

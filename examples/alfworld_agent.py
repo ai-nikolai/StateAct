@@ -7,7 +7,7 @@ Start an OpenAI-compatible vLLM server first:
 
 Then:
 
-    cd alfworld_runs && python ../examples/alfworld_agent.py
+    cd benchmarks/alfworld_runs && python ../examples/alfworld_agent.py
 """
 
 import os

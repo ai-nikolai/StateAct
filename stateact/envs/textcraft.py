@@ -16,7 +16,7 @@ class TextcraftEnv(BaseEnv):
             except ImportError as exc:  # pragma: no cover - env dependent
                 raise ImportError(
                     "TextcraftEnv needs the textcraft package "
-                    "(pip install -r textcraft_runs/requirements.txt)."
+                    "(pip install -r benchmarks/textcraft_runs/requirements.txt)."
                 ) from exc
             env = TextCraft()
         self.env = env
@@ -32,6 +32,7 @@ class TextcraftEnv(BaseEnv):
         self.task = observation
         self.reward = 0.0
         self.done = False
+        self.success = False
         self.info = info or {}
         return observation
 
@@ -44,5 +45,6 @@ class TextcraftEnv(BaseEnv):
             observation, reward, done, info = result
         self.reward = float(reward)
         self.done = bool(done)
+        self.success = bool(self.done and self.reward >= 1.0)
         self.info = info
         return observation

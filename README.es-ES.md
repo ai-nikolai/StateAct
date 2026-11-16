@@ -10,9 +10,9 @@ Esta es la implementación **OFICIAL** del artículo stateact:
 Busque en las subcarpetas "*_runs" los **READMEs detallados** para los entornos individuales:
 
 Entornos para StateAct:
-1. [Alfworld](/alfworld_runs)
-2. [Webshop](/webshop_runs)
-3. [Textcraft](/textcraft_runs)
+1. [Alfworld](/benchmarks/alfworld_runs)
+2. [Webshop](/benchmarks/webshop_runs)
+3. [Textcraft](/benchmarks/textcraft_runs)
       
 
 ---

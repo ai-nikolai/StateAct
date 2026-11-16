@@ -48,9 +48,9 @@ line-length = 100
 # The benchmark folders are large, mostly-legacy scripts with their own style;
 # the refactor and its tests are what CI lints.
 extend-exclude = [
-    "alfworld_runs",
-    "webshop_runs",
-    "textcraft_runs",
+    "benchmarks/alfworld_runs",
+    "benchmarks/webshop_runs",
+    "benchmarks/textcraft_runs",
 ]
 
 [tool.ruff.lint]

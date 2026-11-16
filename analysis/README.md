@@ -19,8 +19,8 @@ One place for the ALFWorld, WebShop and TextCraft analyses. All notebooks use
 
 ```bash
 python -m stateact.analysis alfworld --trial-name paper_repro_14b_fixed
-python -m stateact.analysis webshop  webshop_runs/results/paper_repro_14b --best
-python -m stateact.analysis textcraft textcraft_runs/results/paper_repro_14b
+python -m stateact.analysis webshop  benchmarks/webshop_runs/results/paper_repro_14b --best
+python -m stateact.analysis textcraft benchmarks/textcraft_runs/results/paper_repro_14b
 ```
 
 ## Python
@@ -28,9 +28,9 @@ python -m stateact.analysis textcraft textcraft_runs/results/paper_repro_14b
 ```python
 from stateact.analysis import load_summary, load_episodes, summarise
 
-episodes = load_episodes("alfworld_runs/results/paper_repro_14b_fixed")
-runs = load_summary("webshop_runs/results/paper_repro_14b")
-summary = summarise("textcraft_runs/results/paper_repro_14b")
+episodes = load_episodes("benchmarks/alfworld_runs/results/paper_repro_14b_fixed")
+runs = load_summary("benchmarks/webshop_runs/results/paper_repro_14b")
+summary = summarise("benchmarks/textcraft_runs/results/paper_repro_14b")
 ```
 
 There is no legacy format loader: all current benchmark scripts write the

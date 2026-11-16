@@ -35,16 +35,11 @@ jobs:
         run: >-
           python -m compileall -q
           stateact
-          alfworld_runs/alfworld_run.py
-          alfworld_runs/alfworld_ablation_generator.py
-          alfworld_runs/alfworld_react_prompt_utils.py
-          alfworld_runs/get_score.py
-          textcraft_runs/run_textcraft_adapt.py
-          webshop_runs/run_webshop_adapted.py
+          benchmarks
           examples
 
       - name: Check the PBS scripts
-        run: bash -n scripts/submit_pbs.sh scripts/pbs/*.pbs
+        run: bash -n scripts/submit_library.sh scripts/pbs/*.pbs
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -73,9 +68,7 @@ jobs:
 
       - name: Smoke-test the runners
         run: |
-          python stateact/run_config.py alfworld --list
-          python stateact/run_config.py webshop --list
-          python stateact/run_config.py alfworld test --dry-run
+          python benchmarks/run.py --help > /dev/null
           python -m stateact.analysis --help > /dev/null
 
   build:

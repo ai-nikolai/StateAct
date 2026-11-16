@@ -1,6 +1,6 @@
 """Run an agent against a :class:`stateact.envs.BaseEnv`."""
 
-__all__ = ["main_loop"]
+__all__ = ["run_episode", "main_loop"]
 
 
 def _success(env, total_reward):
@@ -15,6 +15,54 @@ def _success(env, total_reward):
         if won is not None:
             return bool(won)
     return total_reward >= 1.0
+
+
+def run_episode(agent, env, max_steps=50, observation=None, reset=True,
+                verbose=False):
+    """Run one episode.
+
+    ``reset=False`` is useful when the caller already reset the environment
+    (for example ALFWorld needs the env type before building the agent).
+    """
+    if reset:
+        observation = env.reset()
+    total_reward = 0.0
+    done = False
+    steps = 0
+    last_action = ""
+
+    while not done and steps < max_steps:
+        action, _state = agent.run_step(observation)
+        last_action = action
+        observation = env.step(action)
+        total_reward += float(getattr(env, "reward", 0.0) or 0.0)
+        done = bool(getattr(env, "done", False))
+        steps += 1
+        if verbose:
+            print(
+                f"[step {steps}] action={action!r} "
+                f"reward={getattr(env, 'reward', 0.0)} done={done}"
+            )
+
+    success = _success(env, total_reward)
+    record = {
+        "success": success,
+        "reward": total_reward,
+        "steps": steps,
+        "done": done,
+        "last_action": last_action,
+        "observation": observation,
+    }
+    if hasattr(agent, "finish_episode"):
+        agent.finish_episode(
+            observation=observation,
+            action=last_action,
+            reward=total_reward,
+            done=done,
+            info=getattr(env, "info", None),
+            success=success,
+        )
+    return record
 
 
 def main_loop(agent, env, num_runs=1, max_steps=50, preserve_context=False,
@@ -39,44 +87,7 @@ def main_loop(agent, env, num_runs=1, max_steps=50, preserve_context=False,
     for run in range(num_runs):
         if not preserve_context:
             agent.reset()
-        observation = env.reset()
-        total_reward = 0.0
-        done = False
-        steps = 0
-        last_action = ""
-
-        while not done and steps < max_steps:
-            action, _state = agent.run_step(observation)
-            last_action = action
-            observation = env.step(action)
-            total_reward += float(getattr(env, "reward", 0.0) or 0.0)
-            done = bool(getattr(env, "done", False))
-            steps += 1
-            if verbose:
-                print(
-                    f"[run {run} step {steps}] action={action!r} "
-                    f"reward={getattr(env, 'reward', 0.0)} done={done}"
-                )
-
-        success = _success(env, total_reward)
-        record = {
-            "run": run,
-            "success": success,
-            "reward": total_reward,
-            "steps": steps,
-            "done": done,
-            "last_action": last_action,
-        }
+        record = run_episode(agent, env, max_steps=max_steps, verbose=verbose)
+        record["run"] = run
         results.append(record)
-
-        if hasattr(agent, "finish_episode"):
-            agent.finish_episode(
-                observation=observation,
-                action=last_action,
-                reward=total_reward,
-                done=done,
-                info=getattr(env, "info", None),
-                success=success,
-            )
-
     return results

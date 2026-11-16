@@ -1,0 +1,287 @@
+"""Run ReAct / AgentBench / StateAct on a benchmark with the StateAct library.
+
+Examples
+--------
+    python benchmarks/run.py --benchmark alfworld --agent react \
+        --model Qwen/Qwen2.5-14B-Instruct --url http://localhost:8000/v1
+
+    python benchmarks/run.py --benchmark scienceworld --agent stateact --smoke
+
+The model endpoint must be an OpenAI-compatible HTTP server (for example a
+local vLLM server).
+"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ALFWORLD_DIR = REPO_ROOT / "benchmarks" / "alfworld_runs"
+for path in (str(REPO_ROOT), str(ALFWORLD_DIR)):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+from stateact import (  # noqa: E402
+    AgentBenchAgent,
+    LLM,
+    ReActAgent,
+    StateActAgent,
+)
+from stateact.envs import (  # noqa: E402
+    AlfworldEnv,
+    ScienceWorldEnv,
+    TextcraftEnv,
+    WebshopEnv,
+)
+from stateact.main_loop import run_episode  # noqa: E402
+from stateact.results import RunLogger  # noqa: E402
+
+from benchmarks.textcraft_runs import prompts as textcraft_prompts  # noqa: E402
+from benchmarks.webshop_runs import prompts as webshop_prompts  # noqa: E402
+
+
+AGENTS = ("react", "agentbench", "stateact", "stateact-json")
+
+ALFWORLD_KEYS = [
+    "goal", "current_location", "current_inventory", "locations_visited",
+    "thought", "action",
+]
+WEBSHOP_KEYS = [
+    "goal", "current_location", "current_selection", "thought", "action",
+]
+TEXTCRAFT_KEYS = ["goal", "thought", "action"]
+
+
+def make_agent(name, llm, examples, prompt_order, keep_n_context):
+    if name == "react":
+        return ReActAgent(
+            llm=llm, example_trajectories=examples,
+            prompt_order=prompt_order, keep_n_context=keep_n_context,
+        )
+    if name == "agentbench":
+        return AgentBenchAgent(
+            llm=llm, example_trajectories=examples,
+            prompt_order=prompt_order, keep_n_context=keep_n_context,
+        )
+    if name == "stateact":
+        return StateActAgent(
+            llm=llm, example_trajectories=examples, format="string",
+            prompt_order=prompt_order, keep_n_context=keep_n_context,
+        )
+    if name == "stateact-json":
+        return StateActAgent(
+            llm=llm, example_trajectories=examples, format="json",
+            prompt_order=prompt_order, keep_n_context=keep_n_context,
+        )
+    raise ValueError(f"Unknown agent: {name}")
+
+
+def run_alfworld(args, llm):
+    from prompt_builders import get_prompt_example
+
+    env = AlfworldEnv(
+        args.split or "ood_test",
+        config_path=args.config,
+    )
+    logger = RunLogger(
+        "alfworld", agent=args.agent, model=args.model, trial=args.trial_name,
+        results_folder=args.results_folder, split=args.split or "ood_test",
+        num_envs=args.num_envs,
+    )
+    prompt_agent = (
+        args.agent if args.agent in ("react", "agentbench") else "stateact"
+    )
+    prompt_order = (
+        ["thought", "action"] if prompt_agent in ("react", "agentbench")
+        else ALFWORLD_KEYS
+    )
+
+    for offset in range(args.num_envs):
+        observation = env.reset()
+        env_type = env.info.get("env_type", "put")
+        _name, examples, _base, _count = get_prompt_example(
+            prompt_agent, env_type, [1, 0], 1,
+            generate_prompt=True,
+            keys_to_use=ALFWORLD_KEYS if prompt_agent == "stateact" else [],
+        )
+        agent = make_agent(
+            args.agent, llm, examples, prompt_order, args.keep_n_context
+        )
+        record = run_episode(
+            agent, env, max_steps=args.max_steps,
+            observation=observation, reset=False, verbose=args.verbose,
+        )
+        logger.log_episode(
+            env_idx=args.start + offset, env_type=env_type,
+            success=record["success"], reward=record["reward"],
+            steps=record["steps"], details={"env_type": env_type},
+        )
+    return logger.finish()
+
+
+def run_webshop(args, llm):
+    from benchmarks.webshop_runs.env import WebshopClient
+
+    client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
+    env = WebshopEnv(client)
+    examples = (
+        webshop_prompts.REACT_EXAMPLES if args.agent in ("react", "agentbench")
+        else webshop_prompts.STATEACT_EXAMPLES
+    )
+    prompt_order = ["thought", "action"] if args.agent in ("react", "agentbench") else WEBSHOP_KEYS
+    logger = RunLogger(
+        "webshop", agent=args.agent, model=args.model, trial=args.trial_name,
+        results_folder=args.results_folder, split=args.webshop_url,
+        num_envs=args.num_envs,
+    )
+    for offset in range(args.num_envs):
+        observation = env.reset()
+        agent = make_agent(
+            args.agent, llm, examples, prompt_order, args.keep_n_context
+        )
+        record = run_episode(
+            agent, env, max_steps=args.max_steps,
+            observation=observation, reset=False, verbose=args.verbose,
+        )
+        logger.log_episode(
+            env_idx=args.start + offset,
+            success=record["success"], reward=record["reward"],
+            steps=record["steps"],
+        )
+    return logger.finish()
+
+
+def run_textcraft(args, llm):
+    env = TextcraftEnv()
+    examples = (
+        textcraft_prompts.REACT_EXAMPLES
+        if args.agent in ("react", "agentbench")
+        else textcraft_prompts.STATEACT_EXAMPLES
+    )
+    prompt_order = ["thought", "action"] if args.agent in ("react", "agentbench") else TEXTCRAFT_KEYS
+    logger = RunLogger(
+        "textcraft", agent=args.agent, model=args.model, trial=args.trial_name,
+        results_folder=args.results_folder, split=f"depth={args.max_depth}",
+        num_envs=args.num_envs,
+    )
+    for offset in range(args.num_envs):
+        env_idx = args.start + offset
+        observation = env.reset(seed=env_idx)
+        agent = make_agent(
+            args.agent, llm, examples, prompt_order, args.keep_n_context
+        )
+        record = run_episode(
+            agent, env, max_steps=args.max_steps,
+            observation=observation, reset=False, verbose=args.verbose,
+        )
+        logger.log_episode(
+            env_idx=env_idx,
+            success=record["success"], reward=record["reward"],
+            steps=record["steps"], details={"task": env.task},
+        )
+    return logger.finish()
+
+
+def run_scienceworld(args, llm):
+    env = ScienceWorldEnv(
+        env_step_limit=args.max_steps,
+    )
+    tasks = list(env.env.get_task_names())
+    if args.smoke:
+        tasks = tasks[:1]
+        variations = 1
+    else:
+        variations = args.scienceworld_variations
+
+    logger = RunLogger(
+        "scienceworld", agent=args.agent, model=args.model,
+        trial=args.trial_name, results_folder=args.results_folder,
+        split=f"variations={variations}",
+        num_envs=len(tasks) * variations,
+    )
+    episode_index = 0
+    for task in tasks:
+        for variation in range(variations):
+            observation = env.reset(task_name=task, variation=variation)
+            agent = make_agent(
+                args.agent, llm, "", ["goal", "thought", "action"],
+                args.keep_n_context,
+            )
+            record = run_episode(
+                agent, env, max_steps=args.max_steps,
+                observation=observation, reset=False, verbose=args.verbose,
+            )
+            logger.log_episode(
+                env_idx=episode_index,
+                env_type=task,
+                success=record["success"], reward=record["reward"],
+                steps=record["steps"],
+                details={"task": task, "variation": variation, "score": env.score},
+            )
+            episode_index += 1
+    return logger.finish()
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark", required=True,
+                        choices=["alfworld", "webshop", "textcraft", "scienceworld"])
+    parser.add_argument("--agent", required=True, choices=AGENTS)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--url", default=os.environ.get("STATEACT_LLM_URL"),
+                        help="OpenAI-compatible base/full URL")
+    parser.add_argument("--api-key-env", default=None)
+    parser.add_argument("--keep-n-context", type=int, default=-1)
+    parser.add_argument("--num-envs", type=int, default=None)
+    parser.add_argument("--start", type=int, default=0)
+    parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument("--max-depth", type=int, default=1,
+                        help="TextCraft ADaPT depth (metadata only here)")
+    parser.add_argument("--split", default=None, help="ALFWorld split")
+    parser.add_argument("--config", default=None, help="ALFWorld config path")
+    parser.add_argument("--webshop-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--scienceworld-variations", type=int, default=1)
+    parser.add_argument("--smoke", action="store_true",
+                        help="One ScienceWorld task/variation")
+    parser.add_argument("--trial-name", required=True)
+    parser.add_argument("--results-folder", default=None)
+    parser.add_argument("--verbose", action="store_true")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    defaults = {
+        "alfworld": (134, 50),
+        "webshop": (100, 15),
+        "textcraft": (100, 40),
+        "scienceworld": (0, 100),
+    }
+    default_envs, default_steps = defaults[args.benchmark]
+    if args.num_envs is None:
+        args.num_envs = default_envs
+    if args.max_steps is None:
+        args.max_steps = default_steps
+    if args.results_folder is None:
+        args.results_folder = str(
+            REPO_ROOT / "benchmarks" / f"{args.benchmark}_runs" / "results"
+        )
+
+    llm = LLM(
+        args.model, url=args.url, api_key_env=args.api_key_env,
+        max_tokens=2000,
+    )
+    runners = {
+        "alfworld": run_alfworld,
+        "webshop": run_webshop,
+        "textcraft": run_textcraft,
+        "scienceworld": run_scienceworld,
+    }
+    result = runners[args.benchmark](args, llm)
+    print(result)
+    return result
+
+
+if __name__ == "__main__":
+    main()

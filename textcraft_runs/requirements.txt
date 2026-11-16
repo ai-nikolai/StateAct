@@ -1,6 +1,0 @@
-textcraft>=0.0.3
-vllm==0.6.6.post1
-
-# Imports used directly by run_textcraft_adapt.py.
-tqdm>=4.66
-requests>=2.32

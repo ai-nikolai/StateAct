@@ -3,7 +3,7 @@ import sys
 import json
 
 # Make the repository root importable: this module is imported by scripts that
-# are executed as plain files from inside alfworld_runs/.
+# are executed as plain files from inside benchmarks/alfworld_runs/.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)

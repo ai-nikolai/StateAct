@@ -1,4 +1,4 @@
-"""Unit tests for alfworld_runs/prompt_builders.py."""
+"""Unit tests for benchmarks/alfworld_runs/prompt_builders.py."""
 
 import pytest
 

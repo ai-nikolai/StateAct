@@ -11,9 +11,6 @@ that are shared between ALFWorld, WebShop and TextCraft:
 :mod:`stateact.agents`
     Reasoning agents: ReAct, AgentBench, StateAct (string/JSON), Reflexion
     and ADaPT.
-:mod:`stateact.backends`
-    Low-level model backends used by the benchmark runners: local vLLM, the
-    ``requests`` URL backend, and Manual. No provider SDKs.
 :mod:`stateact.llms`
     The standalone OpenAI-compatible ``LLM`` client used by the agents.
 :mod:`stateact.envs`
@@ -27,18 +24,13 @@ that are shared between ALFWorld, WebShop and TextCraft:
 :mod:`stateact.analysis`
     Loaders and summaries for the unified ``summary.csv`` / ``episodes.csv``
     format.
-:mod:`stateact.run_config`
-    Config-driven runner for the named experiments that used to live in
-    ~1000-line ``if [ $1 == "name" ]`` shell scripts.
 
-The original scripts under ``alfworld_runs/``, ``webshop_runs/`` and
-``textcraft_runs/`` remain the entry points and keep working unchanged::
+Benchmark-specific code lives under ``benchmarks/`` and uses this package
+through the public API::
 
-    python3 alfworld_runs/alfworld_run.py --help
+    from stateact import LLM, StateActAgent, AlfworldEnv, main_loop
 
-Because those scripts are run directly (not as modules), the repository root
-is not automatically on ``sys.path``.  Every entry point therefore calls
-:func:`add_repo_root_to_path` before importing anything from this package.
+    python -m benchmarks.run --benchmark alfworld --agent stateact ...
 """
 
 __version__ = "2.1.0"
@@ -83,11 +75,9 @@ __all__ = [
 def add_repo_root_to_path():
     """Put the repository root on ``sys.path`` so ``import stateact`` works.
 
-    The experiment scripts are executed as plain files (``python3
-    alfworld_runs/alfworld_run.py``), which makes ``sys.path[0]`` the
-    *sub-directory* holding the script.  This inserts the repository root so
-    that ``stateact`` is importable both when the package is installed and
-    when it is merely checked out.
+    Legacy benchmark scripts were executed as plain files, which makes
+    ``sys.path[0]`` their own directory. This helper keeps that layout working
+    while also allowing ``python -m benchmarks.run``.
 
     Returns the repository root path that was (or already is) importable.
     """

@@ -34,9 +34,9 @@ Benchmark environments are installed separately because their dependencies
 differ:
 
 ```bash
-pip install -r alfworld_runs/requirements.txt    # env_alfworld
-pip install -r webshop_runs/requirements.txt     # env_webshop
-pip install -r textcraft_runs/requirements.txt   # env_textcraft
+pip install -r benchmarks/alfworld_runs/requirements.txt    # env_alfworld
+pip install -r benchmarks/webshop_runs/requirements.txt     # env_webshop
+pip install -r benchmarks/textcraft_runs/requirements.txt   # env_textcraft
 ```
 
 The agent library only needs `requests`. Benchmark scripts that use an
@@ -193,115 +193,100 @@ Overall (mean) Score: 0.776119 with 104 successful envs and a total of 134 envs.
 
 ## Run everything on the A100 cluster (PBS)
 
-From the repository root:
+One job starts a local vLLM server and runs both ReAct and StateAct:
 
 ```bash
-# ALFWorld paper config
-bash scripts/submit_pbs.sh alfworld \
-  -v "MODEL=Qwen/Qwen2.5-14B-Instruct,AGENT=ours-text,TRIAL_NAME=paper_repro_14b"
+# ALFWorld
+bash scripts/submit_library.sh alfworld
 
-# WebShop paper config
-bash scripts/submit_pbs.sh webshop \
-  -v "RESULTS_FOLDER=results/paper_repro_14b,WEBSHOP_SIMG=/path/to/webshop.simg"
+# WebShop (starts the WebShop container too)
+WEBSHOP_SIMG=/path/to/webshop.simg bash scripts/submit_library.sh webshop
 
-# TextCraft paper config
-bash scripts/submit_pbs.sh textcraft \
-  -v "RESULTS_FOLDER=results/paper_repro_14b"
+# TextCraft
+bash scripts/submit_library.sh textcraft
 
-# List / dry-run
-bash scripts/submit_pbs.sh alfworld --dry-run
+# ScienceWorld: smoke first, then official
+SMOKE=1 bash scripts/submit_library.sh scienceworld
+bash scripts/submit_library.sh scienceworld
 ```
 
-Defaults:
+Override the model or run settings through the environment:
 
-| Job | Model | Agent | Size |
-| --- | --- | --- | --- |
-| ALFWorld | Qwen2.5-7B-Instruct | `stateact` | 134 envs |
-| WebShop | Qwen2.5-14B-Instruct | `stateact2` | 100 envs |
-| TextCraft | Qwen2.5-14B-Instruct | `stateact` | 100 games, depth 1 |
+```bash
+MODEL=Qwen/Qwen2.5-32B-Instruct \
+AGENTS="react stateact" \
+NUM_ENVS=20 \
+KEEP_N_CONTEXT=-1 \
+bash scripts/submit_library.sh alfworld
+```
 
-All jobs write logs to `logs/pbs/<benchmark>_<timestamp>.log`. See
-[`scripts/README.md`](scripts/README.md) for every overridable variable and the
-SLURM equivalent.
+Logs: `logs/pbs/library_<benchmark>_<timestamp>.log`.
 
 ---
 
 ## Run locally
 
-### ALFWorld
+Start an OpenAI-compatible vLLM server once:
 
 ```bash
-cd alfworld_runs
-python3 alfworld_run.py \
-  --agent ours-text \
-  --llm_type VLLMChat \
+python -m vllm.entrypoints.openai.api_server \
+  --model Qwen/Qwen2.5-14B-Instruct --port 8000
+```
+
+Then use the generic runner:
+
+```bash
+# ALFWorld
+python benchmarks/run.py \
+  --benchmark alfworld --agent stateact \
   --model Qwen/Qwen2.5-14B-Instruct \
-  --keys_to_use '["goal","current_location","current_inventory","locations_visited","thought","action"]' \
-  --trial_name paper_repro_14b \
-  --start_index 0 \
-  --num_envs 134 \
-  --prompt_ids 1 0 \
-  --apply_correction \
-  --force_run --force_model \
-  --max_model_len 16000 \
-  --seed 42
+  --url http://localhost:8000/v1 \
+  --split ood_test --num-envs 134 \
+  --trial-name paper_repro_14b \
+  --results-folder benchmarks/alfworld_runs/results
+
+# WebShop (server must be running)
+python benchmarks/run.py \
+  --benchmark webshop --agent stateact \
+  --model Qwen/Qwen2.5-14B-Instruct \
+  --url http://localhost:8000/v1 \
+  --webshop-url ./benchmarks/webshop_runs/tmp/webshop.sock \
+  --num-envs 100 --trial-name paper_repro_14b \
+  --results-folder benchmarks/webshop_runs/results
+
+# TextCraft
+python benchmarks/run.py \
+  --benchmark textcraft --agent stateact \
+  --model Qwen/Qwen2.5-14B-Instruct \
+  --url http://localhost:8000/v1 \
+  --num-envs 100 --trial-name paper_repro_14b \
+  --results-folder benchmarks/textcraft_runs/results
+
+# ScienceWorld (optional)
+python benchmarks/run.py \
+  --benchmark scienceworld --agent stateact \
+  --model Qwen/Qwen2.5-14B-Instruct \
+  --url http://localhost:8000/v1 \
+  --smoke --trial-name scienceworld_smoke \
+  --results-folder benchmarks/scienceworld_runs/results
 ```
 
-Score it:
-
-```bash
-python3 get_score.py --trial_name paper_repro_14b
-```
-
-### WebShop
-
-Start the WebShop server (see [`webshop_runs/README.md`](webshop_runs/README.md)),
-then:
-
-```bash
-cd webshop_runs
-python3 run_webshop_adapted.py \
-  --llm_type LOCAL \
-  --socket ./tmp/webshop.sock \
-  --model_local Qwen/Qwen2.5-14B-Instruct \
-  --agent stateact2 \
-  --start 0 --num_envs 100 \
-  --max_model_len 16000 \
-  --seed 42 \
-  --results_folder results/paper_repro_14b
-```
-
-### TextCraft
-
-```bash
-cd textcraft_runs
-python3 run_textcraft_adapt.py \
-  --llm_type LOCAL \
-  --model_local Qwen/Qwen2.5-14B-Instruct \
-  --agent_type stateact \
-  --num_games 100 \
-  --max_depth 1 \
-  --max_model_len 16000 \
-  --seed 42 \
-  --results_folder results/paper_repro_14b
-```
+Use `--agent react`, `--agent agentbench` or `--agent stateact-json` for the
+other agents. `--keep-n-context -1` is the default.
 
 ### API / URL models
 
-No provider SDK is required. Any OpenAI-compatible endpoint works:
+The library only uses OpenAI-compatible endpoints, so a remote API needs no
+extra code:
 
 ```bash
-python3 alfworld_run.py \
-  --agent stateact \
-  --llm_type URLChat \
+python benchmarks/run.py \
+  --benchmark alfworld --agent stateact \
   --model my-model \
-  --llm_url https://api.example.com/v1/chat/completions \
-  --llm_api_key_env MY_API_KEY \
-  --force_run
+  --url https://api.example.com/v1 \
+  --api-key-env MY_API_KEY \
+  --trial-name api_test
 ```
-
-`URLChat`, `URLText`, `VLLMChat` and `Manual` are the current backends. Older
-provider names are accepted as aliases in the experiment tables.
 
 ---
 
@@ -347,8 +332,8 @@ CLI:
 
 ```bash
 python -m stateact.analysis alfworld --trial-name paper_repro_14b_fixed
-python -m stateact.analysis webshop  webshop_runs/results/paper_repro_14b --best
-python -m stateact.analysis textcraft textcraft_runs/results/paper_repro_14b
+python -m stateact.analysis webshop  benchmarks/webshop_runs/results/paper_repro_14b --best
+python -m stateact.analysis textcraft benchmarks/textcraft_runs/results/paper_repro_14b
 ```
 
 Python:
@@ -356,8 +341,8 @@ Python:
 ```python
 from stateact.analysis import load_summary, load_episodes, summarise
 
-episodes = load_episodes("alfworld_runs/results/paper_repro_14b_fixed")
-runs = summarise("webshop_runs/results/paper_repro_14b")
+episodes = load_episodes("benchmarks/alfworld_runs/results/paper_repro_14b_fixed")
+runs = summarise("benchmarks/webshop_runs/results/paper_repro_14b")
 ```
 
 ---
@@ -368,22 +353,23 @@ runs = summarise("webshop_runs/results/paper_repro_14b")
 stateact/
   agents.py       # ReAct, AgentBench, StateAct (string/JSON), Reflexion, ADaPT
   llms.py         # OpenAI-compatible LLM client (requests)
-  backends.py     # benchmark model backends (local vLLM, URL, Manual)
   envs/           # BaseEnv + ALFWorld/TextCraft/ScienceWorld/WebShop wrappers
   main_loop.py    # run an agent on an environment
   parsing.py      # action extraction / observation normalisation
   results.py      # unified summary.csv / episodes.csv + RunLogger
   scoring.py      # score one run
   analysis/       # loaders for the unified format
-  run_config.py   # runs experiments/*.yaml
 
-alfworld_runs/    # ALFWorld entry point, prompts, model_registry, adapter
-webshop_runs/     # WebShop entry point
-textcraft_runs/   # TextCraft entry point
-experiments/      # named ALFWorld/WebShop experiment tables
+benchmarks/
+  run.py                 # generic library runner
+  alfworld_runs/         # ALFWorld prompts/config
+  webshop_runs/          # WebShop prompts + server client
+  textcraft_runs/        # TextCraft prompts
+  scienceworld_runs/     # ScienceWorld docs/requirements
+
 analysis/         # unified analysis notebooks
 examples/         # standalone library examples
-scripts/          # PBS jobs (ALFWorld, WebShop, TextCraft)
+scripts/          # library-based PBS jobs
 tests/            # unit tests (no benchmark install required)
 ```
 
