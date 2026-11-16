@@ -54,11 +54,15 @@ TEXTCRAFT_KEYS = ["goal", "thought", "action"]
 
 
 def make_agent(name, llm, examples, prompt_order, keep_n_context,
-               system_prompt=""):
+               system_prompt="", format_instructions=None,
+               history_format="labelled"):
     common = dict(
         llm=llm, example_trajectories=examples, prompt_order=prompt_order,
         keep_n_context=keep_n_context, system_prompt=system_prompt,
+        history_format=history_format,
     )
+    if format_instructions is not None:
+        common["format_instructions"] = format_instructions
     if name == "react":
         return ReActAgent(**common)
     if name == "agentbench":
@@ -70,8 +74,14 @@ def make_agent(name, llm, examples, prompt_order, keep_n_context,
     raise ValueError(f"Unknown agent: {name}")
 
 
+def warn_on_error(index, record):
+    """Print episode failures; the loop keeps going."""
+    if record.get("error"):
+        print(f"warning: episode {index} ended early: {record['error'][:300]}")
+
+
 def run_alfworld(args, llm):
-    from prompt_builders import get_prompt_example
+    from prompt_builders import generate_prompt_from_example, get_prompt_example
 
     env = AlfworldEnv(
         args.split or "ood_test",
@@ -93,18 +103,28 @@ def run_alfworld(args, llm):
     for offset in range(args.num_envs):
         observation = env.reset()
         env_type = env.info.get("env_type", "put")
-        _name, examples, _base, _count = get_prompt_example(
+        _name, examples, base_prompt, count = get_prompt_example(
             prompt_agent, env_type, [1, 0], 1,
             generate_prompt=True,
             keys_to_use=ALFWORLD_KEYS if prompt_agent == "stateact" else [],
         )
+        # Use the full paper prompt (base prompt + examples + task message) as
+        # the agent's static context; the interaction history is appended after
+        # it, exactly like the original ALFWorld runner.
+        full_prompt = generate_prompt_from_example(
+            examples, number_of_examples=count, base_prompt=base_prompt,
+            return_raw_prompt=True,
+        )
         agent = make_agent(
-            args.agent, llm, examples, prompt_order, args.keep_n_context
+            args.agent, llm, "", prompt_order, args.keep_n_context,
+            system_prompt=full_prompt, format_instructions="",
+            history_format="raw",
         )
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
         )
+        warn_on_error(args.start + offset, record)
         logger.log_episode(
             env_idx=args.start + offset, env_type=env_type,
             success=record["success"], reward=record["reward"],
@@ -118,7 +138,7 @@ def run_webshop(args, llm):
 
     client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
     env = WebshopEnv(client)
-    examples = (
+    full_prompt = (
         webshop_prompts.REACT_EXAMPLES if args.agent in ("react", "agentbench")
         else webshop_prompts.STATEACT_EXAMPLES
     )
@@ -131,12 +151,15 @@ def run_webshop(args, llm):
     for offset in range(args.num_envs):
         observation = env.reset()
         agent = make_agent(
-            args.agent, llm, examples, prompt_order, args.keep_n_context
+            args.agent, llm, "", prompt_order, args.keep_n_context,
+            system_prompt=full_prompt, format_instructions="",
+            history_format="raw",
         )
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
         )
+        warn_on_error(args.start + offset, record)
         logger.log_episode(
             env_idx=args.start + offset,
             success=record["success"], reward=record["reward"],
@@ -147,7 +170,7 @@ def run_webshop(args, llm):
 
 def run_textcraft(args, llm):
     env = TextcraftEnv()
-    examples = (
+    full_prompt = (
         textcraft_prompts.REACT_EXAMPLES
         if args.agent in ("react", "agentbench")
         else textcraft_prompts.STATEACT_EXAMPLES
@@ -162,16 +185,19 @@ def run_textcraft(args, llm):
         env_idx = args.start + offset
         observation = env.reset(seed=env_idx)
         agent = make_agent(
-            args.agent, llm, examples, prompt_order, args.keep_n_context
+            args.agent, llm, "", prompt_order, args.keep_n_context,
+            system_prompt=full_prompt, format_instructions="",
+            history_format="raw",
         )
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
         )
+        warn_on_error(env_idx, record)
         logger.log_episode(
             env_idx=env_idx,
             success=record["success"], reward=record["reward"],
-            steps=record["steps"], details={"task": env.task},
+            steps=record["steps"], details={"task": env.task[:500]},
         )
     return logger.finish()
 
@@ -206,14 +232,14 @@ def run_scienceworld(args, llm):
                 else ["goal", "thought", "action"]
             )
             agent = make_agent(
-                args.agent, llm, scienceworld_prompts.EXAMPLES, prompt_order,
-                args.keep_n_context,
+                args.agent, llm, "", prompt_order, args.keep_n_context,
                 system_prompt=scienceworld_prompts.SYSTEM_PROMPT,
             )
             record = run_episode(
                 agent, env, max_steps=args.max_steps,
                 observation=observation, reset=False, verbose=args.verbose,
             )
+            warn_on_error(episode_index, record)
             logger.log_episode(
                 env_idx=episode_index,
                 env_type=task,

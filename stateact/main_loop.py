@@ -30,11 +30,21 @@ def run_episode(agent, env, max_steps=50, observation=None, reset=True,
     done = False
     steps = 0
     last_action = ""
+    error = None
 
     while not done and steps < max_steps:
-        action, _state = agent.run_step(observation)
+        try:
+            action, _state = agent.run_step(observation)
+        except Exception as exc:  # noqa: BLE001 - one bad response must not
+            # kill a long benchmark run; end the episode as a failure instead.
+            error = f"agent: {type(exc).__name__}: {exc}"
+            break
         last_action = action
-        observation = env.step(action)
+        try:
+            observation = env.step(action)
+        except Exception as exc:  # noqa: BLE001 - same for an invalid action.
+            error = f"env: {type(exc).__name__}: {exc}"
+            break
         total_reward += float(getattr(env, "reward", 0.0) or 0.0)
         done = bool(getattr(env, "done", False))
         steps += 1
@@ -44,7 +54,7 @@ def run_episode(agent, env, max_steps=50, observation=None, reset=True,
                 f"reward={getattr(env, 'reward', 0.0)} done={done}"
             )
 
-    success = _success(env, total_reward)
+    success = False if error else _success(env, total_reward)
     record = {
         "success": success,
         "reward": total_reward,
@@ -52,6 +62,7 @@ def run_episode(agent, env, max_steps=50, observation=None, reset=True,
         "done": done,
         "last_action": last_action,
         "observation": observation,
+        "error": error,
     }
     if hasattr(agent, "finish_episode"):
         agent.finish_episode(

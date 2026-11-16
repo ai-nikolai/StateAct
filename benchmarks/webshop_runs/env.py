@@ -246,6 +246,8 @@ class webshopEnv:
       observation = observation_
     self.sessions[session].update(info)
     reward = info.get('reward', 0.0)
+    return observation, reward, done
+
 
 class WebshopClient:
     """Client adapter for ``stateact.envs.WebshopEnv``."""

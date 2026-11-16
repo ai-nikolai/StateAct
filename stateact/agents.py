@@ -45,7 +45,8 @@ class BaseAgent:
 
     def __init__(self, llm, example_trajectories="", prompt_order=None,
                  system_prompt="", format_instructions="", stop=None,
-                 max_turns=3, verbose=False, keep_n_context=-1):
+                 max_turns=3, verbose=False, keep_n_context=-1,
+                 history_format="labelled"):
         self.llm = llm
         self.example_trajectories = example_trajectories or ""
         self.prompt_order = list(prompt_order or self.default_prompt_order)
@@ -55,6 +56,13 @@ class BaseAgent:
         self.max_turns = max_turns
         self.verbose = verbose
         self.keep_n_context = keep_n_context
+        if history_format not in ("labelled", "raw"):
+            raise ValueError(
+                f"history_format must be 'labelled' or 'raw', got {history_format!r}"
+            )
+        # "raw" reproduces the paper prompts: observations and ">"-prefixed
+        # responses are concatenated with no labels.
+        self.history_format = history_format
         self.history = []
         self.state = {}
 
@@ -118,10 +126,13 @@ class BaseAgent:
         if self.format_instructions:
             parts.append(self.format_instructions)
 
-        parts.append("Interaction:")
+        labelled = self.history_format == "labelled"
+        if labelled:
+            parts.append("Interaction:")
         for entry in self._visible_history(current_step_start):
             if entry["role"] == "user":
-                parts.append(f"Observation: {entry['content']}")
+                content = entry["content"]
+                parts.append(f"Observation: {content}" if labelled else content)
             else:
                 parts.append(">" + entry["content"])
         parts.append(">")

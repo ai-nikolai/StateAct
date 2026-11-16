@@ -250,3 +250,57 @@ def test_default_keep_all_context():
     agent.run_step("obs-two")
     assert "obs-one" in llm.prompts[1]
     assert "EX" in llm.prompts[1]
+
+
+def test_raw_history_format_matches_paper_prompt():
+    llm = FakeLLM(["action: a1", "action: a2"])
+    agent = agents.StateActAgent(
+        llm=llm,
+        system_prompt="PROMPT",
+        format_instructions="",
+        history_format="raw",
+    )
+
+    agent.run_step("obs-one")
+    agent.run_step("obs-two")
+
+    prompt = llm.prompts[1]
+    assert "Observation:" not in prompt
+    assert "Interaction:" not in prompt
+    assert prompt.rstrip().endswith(">")
+    assert "obs-one\n>action: a1\nobs-two\n>" in prompt
+
+
+def test_raw_history_rejects_unknown_format():
+    with pytest.raises(ValueError):
+        agents.StateActAgent(llm=FakeLLM([]), history_format="chat")
+
+
+def test_run_episode_records_agent_error_instead_of_raising():
+    from stateact.main_loop import run_episode
+
+    class BrokenAgent:
+        def run_step(self, observation):
+            raise RuntimeError("model returned no action")
+
+        def reset(self):
+            pass
+
+    record = run_episode(BrokenAgent(), FakeEnv(), max_steps=5)
+
+    assert record["success"] is False
+    assert record["steps"] == 0
+    assert "model returned no action" in record["error"]
+
+
+def test_run_episode_records_env_error_instead_of_raising():
+    from stateact.main_loop import run_episode
+
+    class BadEnv(FakeEnv):
+        def step(self, action):
+            raise AssertionError("invalid action")
+
+    record = run_episode(RecordingAgent([("a", "")]), BadEnv(), max_steps=5)
+
+    assert record["success"] is False
+    assert "invalid action" in record["error"]
