@@ -162,11 +162,7 @@ class BaseAgent:
         another ``>``, which would accumulate as ``>>`` in the history.
         """
         stripped = response.lstrip()
-        if stripped.startswith(">"):
-            stripped = stripped[1:]
-        if stripped.startswith(">"):
-            stripped = stripped[1:]
-        return stripped
+        return re.sub(r"(?m)^\s*>\s?", "", stripped)
 
     # -- agent loop -----------------------------------------------------
     def reset(self):
