@@ -1,7 +1,8 @@
 """Prompts for the ScienceWorld benchmark.
 
 ScienceWorld has no paper few-shot artefacts, so the benchmark runs zero-shot
-with a short description of the command grammar.
+with a short description of the command grammar and the focus rule (focusing
+on an object that is not the task target ends the episode with a penalty).
 """
 
 SYSTEM_PROMPT = """\
@@ -11,12 +12,14 @@ imperative command, for example:
   open door to kitchen
   go to kitchen
   pick up orange
-  focus on orange
   move orange to inventory
   heat orange
   cool orange
   mix orange and water
   wait
-Use only objects you have seen, and issue exactly one command per action line."""
+
+Use only objects named in the observation or the task. Do not use the
+"focus on" action unless the task tells you to focus on a specific substance:
+focusing on anything else ends the episode with a large penalty."""
 
 EXAMPLES = ""

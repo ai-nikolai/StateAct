@@ -304,3 +304,21 @@ def test_run_episode_records_env_error_instead_of_raising():
 
     assert record["success"] is False
     assert "invalid action" in record["error"]
+
+
+def test_raw_history_strips_echoed_prompt_marker():
+    llm = FakeLLM(["action: a1", "  >action: a2"])
+    agent = agents.StateActAgent(
+        llm=llm,
+        system_prompt="PROMPT",
+        format_instructions="",
+        history_format="raw",
+    )
+
+    agent.run_step("obs-one")
+    action, _state = agent.run_step("obs-two")
+
+    assert action == "a2"
+    prompt = llm.prompts[1]
+    assert ">>action: a2" not in prompt
+    assert "obs-one\n>action: a1\nobs-two\n>" in prompt

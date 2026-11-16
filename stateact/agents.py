@@ -154,6 +154,18 @@ class BaseAgent:
             "thought": thought.group(1).strip() if thought else "",
         }
 
+    @staticmethod
+    def _strip_prompt_marker(response):
+        """Drop a leading ``>`` the model may echo from the prompt.
+
+        The paper prompts end with ``>``; models occasionally continue with
+        another ``>``, which would accumulate as ``>>`` in the history.
+        """
+        stripped = response.lstrip()
+        if stripped.startswith(">"):
+            return stripped[1:].lstrip("\n")
+        return response
+
     # -- agent loop -----------------------------------------------------
     def reset(self):
         self.history = []
@@ -167,6 +179,8 @@ class BaseAgent:
             response = self._call_llm(prompt)
             if self.verbose:
                 print(response)
+            if self.history_format == "raw":
+                response = self._strip_prompt_marker(response)
             parsed = self.parse_response(response)
             parsed_state = parsed.get("state", "")
             if isinstance(parsed_state, dict):
