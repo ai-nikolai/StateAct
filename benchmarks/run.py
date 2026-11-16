@@ -53,27 +53,20 @@ WEBSHOP_KEYS = [
 TEXTCRAFT_KEYS = ["goal", "thought", "action"]
 
 
-def make_agent(name, llm, examples, prompt_order, keep_n_context):
+def make_agent(name, llm, examples, prompt_order, keep_n_context,
+               system_prompt=""):
+    common = dict(
+        llm=llm, example_trajectories=examples, prompt_order=prompt_order,
+        keep_n_context=keep_n_context, system_prompt=system_prompt,
+    )
     if name == "react":
-        return ReActAgent(
-            llm=llm, example_trajectories=examples,
-            prompt_order=prompt_order, keep_n_context=keep_n_context,
-        )
+        return ReActAgent(**common)
     if name == "agentbench":
-        return AgentBenchAgent(
-            llm=llm, example_trajectories=examples,
-            prompt_order=prompt_order, keep_n_context=keep_n_context,
-        )
+        return AgentBenchAgent(**common)
     if name == "stateact":
-        return StateActAgent(
-            llm=llm, example_trajectories=examples, format="string",
-            prompt_order=prompt_order, keep_n_context=keep_n_context,
-        )
+        return StateActAgent(format="string", **common)
     if name == "stateact-json":
-        return StateActAgent(
-            llm=llm, example_trajectories=examples, format="json",
-            prompt_order=prompt_order, keep_n_context=keep_n_context,
-        )
+        return StateActAgent(format="json", **common)
     raise ValueError(f"Unknown agent: {name}")
 
 
@@ -184,6 +177,8 @@ def run_textcraft(args, llm):
 
 
 def run_scienceworld(args, llm):
+    from benchmarks.scienceworld_runs import prompts as scienceworld_prompts
+
     env = ScienceWorldEnv(
         env_step_limit=args.max_steps,
     )
@@ -204,9 +199,16 @@ def run_scienceworld(args, llm):
     for task in tasks:
         for variation in range(variations):
             observation = env.reset(task_name=task, variation=variation)
+            observation = env.describe(observation)
+            prompt_order = (
+                ["thought", "action"]
+                if args.agent in ("react", "agentbench")
+                else ["goal", "thought", "action"]
+            )
             agent = make_agent(
-                args.agent, llm, "", ["goal", "thought", "action"],
+                args.agent, llm, scienceworld_prompts.EXAMPLES, prompt_order,
                 args.keep_n_context,
+                system_prompt=scienceworld_prompts.SYSTEM_PROMPT,
             )
             record = run_episode(
                 agent, env, max_steps=args.max_steps,

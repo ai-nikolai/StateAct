@@ -62,3 +62,23 @@ def test_scienceworld_success_and_main_loop():
     results = main_loop(Agent(), env, num_runs=1)
     assert results[0]["success"] is True
     assert env.score == 100
+
+
+class FakeScienceWorldWithTask(FakeScienceWorld):
+    def reset(self):
+        return "You are in a lab.", {
+            "score": 0,
+            "taskDesc": "Task Description:\nYour task is to boil water.",
+        }
+
+
+def test_scienceworld_describe_adds_task_description():
+    env = ScienceWorldEnv("boil", env=FakeScienceWorldWithTask())
+
+    observation = env.reset()
+    assert observation == "You are in a lab."
+    assert "boil water" in env.task_description
+
+    described = env.describe(observation)
+    assert described.startswith("Task Description:")
+    assert described.endswith("You are in a lab.")

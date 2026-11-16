@@ -43,6 +43,7 @@ class ScienceWorldEnv(BaseEnv):
         self.simplification = simplification
         self.score = 0
         self.success = False
+        self.task_description = ""
         if task_name:
             self.load(task_name, variation, simplification)
 
@@ -61,6 +62,8 @@ class ScienceWorldEnv(BaseEnv):
         self.info = info or {}
         self.score = int(self.info.get("score", 0))
         self.success = self.score >= 100
+        # The raw observation does not include the task, but the agent needs it.
+        self.task_description = self.info.get("taskDesc", "") or ""
         return observation
 
     def step(self, action):
@@ -70,7 +73,19 @@ class ScienceWorldEnv(BaseEnv):
         self.info = info or {}
         self.score = int(self.info.get("score", 0))
         self.success = self.score >= 100
+        if self.info.get("taskDesc"):
+            self.task_description = self.info["taskDesc"]
         return observation
+
+    def describe(self, observation):
+        """Prefix ``observation`` with the task description.
+
+        Use this when building the agent's first observation; the simulator's
+        raw ``reset`` output contains the room, not the goal.
+        """
+        if not self.task_description:
+            return observation
+        return f"{self.task_description.strip()}\n\n{observation}"
 
     def close(self):
         if hasattr(self.env, "close"):
