@@ -253,14 +253,18 @@ def run_scienceworld(args, llm):
         for variation in range(variations):
             observation = env.reset(task_name=task, variation=variation)
             observation = env.describe(observation)
-            prompt_order = (
-                ["thought", "action"]
-                if args.agent in ("react", "agentbench")
-                else ["goal", "thought", "action"]
-            )
+            if args.agent in ("react", "agentbench"):
+                base_prompt = scienceworld_prompts.REACT_PROMPT
+                prompt_order = ["thought", "action"]
+                format_instructions = ""
+            else:
+                base_prompt = scienceworld_prompts.STATEACT_PROMPT
+                prompt_order = ["goal", "thought", "action"]
+                format_instructions = None
             agent = make_agent(
                 args.agent, llm, "", prompt_order, args.keep_n_context,
-                system_prompt=scienceworld_prompts.SYSTEM_PROMPT,
+                system_prompt=base_prompt,
+                format_instructions=format_instructions,
             )
             record = run_episode(
                 agent, env, max_steps=args.max_steps,

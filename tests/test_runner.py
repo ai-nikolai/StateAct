@@ -14,3 +14,20 @@ def test_make_agent_types():
     assert isinstance(make_agent("agentbench", FakeLLM(), "", ["thought", "action"], -1), AgentBenchAgent)
     assert isinstance(make_agent("stateact", FakeLLM(), "", ["goal", "action"], -1), StateActAgent)
     assert make_agent("stateact-json", FakeLLM(), "", ["goal", "action"], -1).format == "json"
+
+
+def test_scienceworld_react_prompt_is_the_agentboard_prompt():
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+
+    from benchmarks.scienceworld_runs import prompts
+
+    assert "virtual science school environment" in prompts.SYSTEM_PROMPT
+    assert "open {OBJ}" in prompts.INSTRUCTION
+    assert "ACTION: look around" in prompts.REACT_EXAMPLES
+    assert "Here is an example:" in prompts.REACT_PROMPT
+    assert "goal: <the task restated>" in prompts.STATEACT_PROMPT

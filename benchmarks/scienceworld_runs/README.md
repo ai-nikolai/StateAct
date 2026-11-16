@@ -41,3 +41,15 @@ bash scripts/submit_library.sh scienceworld
 ```
 
 The environment wrapper is `stateact.envs.ScienceWorldEnv`.
+
+## Prompts
+
+ReAct uses the published ScienceWorld prompt from
+[AgentBoard](https://github.com/hkust-nlp/AgentBoard): the command grammar
+plus an expert `ACTION:`/`OBSERVATION:` trajectory.
+
+> Ma et al., *AgentBoard: An Analytical Evaluation Board of Multi-turn LLM
+> Agents*, NeurIPS 2024 Datasets & Benchmarks.
+
+The prompt is vendored in [`prompts.py`](prompts.py); StateAct uses the same
+command grammar with its `goal`/`thought`/`action` output format.
