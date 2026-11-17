@@ -148,11 +148,12 @@ to skip those calls.
 exploring agent's system prompt and restored afterwards. Benchmark preambles
 live in `benchmarks/preambles.py`.
 
-For StateAct with state tracking (ScienceWorld), pass `--state-tracking` to
-`benchmarks/run_zero_shot.py`: the output keys become
-`goal/location/inventory/thought/action` and every discovered step gets the
-batched state annotation, so the seeded agent learns to track the environment
-state instead of only goal/thought/action.
+For StateAct with state tracking, pass `--state-tracking` to
+`benchmarks/run_zero_shot.py`: ScienceWorld uses
+`goal/location/inventory/thought/action` and TextCraft uses
+`goal/inventory/thought/action`; every discovered step also gets the batched
+state annotation, so the seeded agent learns to track the environment state
+instead of only goal/thought/action.
 
 Every agent implements:
 

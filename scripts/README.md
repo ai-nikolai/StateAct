@@ -99,6 +99,11 @@ split (`EVAL_ENVS`: 134 ALFWorld, 100 WebShop, 100 TextCraft, 30 ScienceWorld).
 | TextCraft | seeds 100–105 | seeds 0–99 |
 | ScienceWorld | 6 fixed train tasks | 6 test tasks × 5 variations |
 
+StateAct state tracking: `STATE_TRACKING=1` adds `location/inventory`
+(ScienceWorld) or `inventory` (TextCraft) to the output keys, for both the
+prompt-based jobs (`submit_library.sh`) and the discovery jobs. ReAct is
+unchanged.
+
 Logs: `logs/pbs/zero_shot_<benchmark>_<agent>_<variant>_<timestamp>.log`.
 Results: `benchmarks/<benchmark>_runs/results/zero_shot/<trial>/`
 (`summary.csv`, `episodes.csv`, and `discovery.json`).
