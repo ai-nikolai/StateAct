@@ -206,6 +206,7 @@ def run_webshop(args, llm):
             system_prompt=full_prompt, format_instructions="",
             history_format="turns", stop=["</turn>"],
         )
+        configure_benchmark_agent(agent, "webshop", args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,

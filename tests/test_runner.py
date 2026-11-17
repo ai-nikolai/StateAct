@@ -99,6 +99,11 @@ def test_alfworld_agent_configuration_matches_the_paper_runner():
     assert textcraft.max_turns == 1
     assert textcraft.trailing_prompt == ">"
 
+    webshop = make_agent("react", FakeLLM(), "", ["thought", "action"], -1)
+    configure_benchmark_agent(webshop, "webshop", "react")
+    assert webshop.max_turns == 1
+    assert webshop.fallback_to_raw is True
+
 
 def test_textcraft_prompt_order_with_state_tracking():
     from benchmarks.run import (
