@@ -30,7 +30,8 @@ def test_scienceworld_react_prompt_is_the_agentboard_prompt():
     assert "open {OBJ}" in prompts.INSTRUCTION
     assert "ACTION: look around" in prompts.REACT_EXAMPLES
     assert "Here is an example:" in prompts.REACT_PROMPT
-    assert "goal: <the task restated>" in prompts.STATEACT_PROMPT
+    assert "Respond with one line per key" not in prompts.STATEACT_PROMPT
+    assert "Specified time" in prompts.STATEACT_PROMPT
 
 
 def test_benchmark_preambles_are_available():
@@ -68,7 +69,7 @@ def test_scienceworld_prompt_state_tracking():
 
     base, order, fmt = scienceworld_prompt("stateact", state_tracking=True)
     assert order == SW_STATEFUL_KEYS
-    assert "goal" in base
+    assert "Specified time" in base
     assert fmt is None
 
     _base, order, _fmt = scienceworld_prompt("stateact", state_tracking=False)

@@ -32,7 +32,6 @@ STATEACT_PROMPT = f"""\
 
 {INSTRUCTION}
 
-Respond with one line per key:\ngoal: <the task restated>\nthought: <reasoning>\naction: <one command from the list above>
 """
 
 PREAMBLE = f"""{SYSTEM_PROMPT}

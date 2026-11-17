@@ -409,3 +409,12 @@ def test_raw_prompt_can_end_without_marker_and_fall_back():
 
     assert action == "prose response with no action"
     assert llm.prompts[0].endswith("obs-one\n")
+
+
+def test_prompt_order_is_validated():
+    with pytest.raises(ValueError):
+        agents.StateActAgent(llm=FakeLLM([]), prompt_order=[])
+    with pytest.raises(ValueError):
+        agents.StateActAgent(
+            llm=FakeLLM([]), prompt_order=["goal", "goal", "action"],
+        )

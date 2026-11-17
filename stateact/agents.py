@@ -56,7 +56,15 @@ class BaseAgent:
         )
         self.trajectories = trajectories
         self.example_trajectories = example_trajectories or ""
-        self.prompt_order = list(prompt_order or self.default_prompt_order)
+        if prompt_order is None:
+            prompt_order = self.default_prompt_order
+        self.prompt_order = list(prompt_order)
+        if not self.prompt_order:
+            raise ValueError("prompt_order must not be empty")
+        if len(set(self.prompt_order)) != len(self.prompt_order):
+            raise ValueError(
+                f"prompt_order has duplicates: {self.prompt_order}"
+            )
         self.system_prompt = system_prompt
         self.format_instructions = format_instructions
         self.stop = self.default_stop if stop is None else stop
@@ -345,7 +353,9 @@ class StateActAgent(BaseAgent):
 
     def __init__(self, *args, format="string", prompt_order=None, **kwargs):
         self.format = "json" if str(format).lower() == "json" else "string"
-        prompt_order = list(prompt_order or ["goal", "thought", "action"])
+        if prompt_order is None:
+            prompt_order = ["goal", "thought", "action"]
+        prompt_order = list(prompt_order)
         kwargs.setdefault("prompt_order", prompt_order)
         if self.format == "json":
             keys = ", ".join(f'"{key}"' for key in prompt_order)
