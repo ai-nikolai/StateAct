@@ -53,7 +53,10 @@ WEBSHOP_KEYS = [
     "goal", "current_location", "current_selection", "thought", "action",
 ]
 AGENT_KEYS = ["goal", "thought", "action"]
-STATEFUL_KEYS = ["goal", "location", "inventory", "thought", "action"]
+STATEFUL_KEYS = {
+    "scienceworld": ["goal", "location", "inventory", "thought", "action"],
+    "textcraft": ["goal", "inventory", "thought", "action"],
+}
 
 DEFAULTS = {
     "alfworld": {"max_steps": 50, "eval_envs": 134, "keep_n_context": 15},
@@ -88,7 +91,7 @@ def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
     config = AGENT_CONFIG[benchmark]
     prompt_order = config["prompt_order"]
     if state_tracking and name == "stateact":
-        prompt_order = STATEFUL_KEYS
+        prompt_order = STATEFUL_KEYS.get(benchmark, prompt_order)
     common = {
         "llm": llm,
         "system_prompt": system_prompt,

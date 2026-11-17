@@ -186,3 +186,13 @@ def test_state_tracking_prompt_and_trajectory_rendering():
     assert "location: kitchen" in prompt
     assert "inventory: none" in prompt
     assert "action: open fridge" in prompt
+
+
+def test_textcraft_state_tracking_keys():
+    agent = make_agent(
+        "textcraft", "stateact", FakeLLM(), "P", state_tracking=True,
+    )
+    assert agent.prompt_order == ["goal", "inventory", "thought", "action"]
+
+    standard = make_agent("textcraft", "stateact", FakeLLM(), "P")
+    assert standard.prompt_order == ["goal", "thought", "action"]

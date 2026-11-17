@@ -97,3 +97,22 @@ def test_alfworld_agent_configuration_matches_the_paper_runner():
     configure_benchmark_agent(textcraft, "textcraft", "stateact")
     assert textcraft.max_turns == 1
     assert textcraft.trailing_prompt == ">"
+
+
+def test_textcraft_prompt_order_with_state_tracking():
+    from benchmarks.run import (
+        TEXTCRAFT_KEYS,
+        TEXTCRAFT_STATEFUL_KEYS,
+        textcraft_prompt_order,
+    )
+
+    assert textcraft_prompt_order("stateact") == TEXTCRAFT_KEYS
+    assert textcraft_prompt_order("stateact", state_tracking=True) == (
+        TEXTCRAFT_STATEFUL_KEYS
+    )
+    assert TEXTCRAFT_STATEFUL_KEYS == [
+        "goal", "inventory", "thought", "action",
+    ]
+    assert textcraft_prompt_order("react", state_tracking=True) == [
+        "thought", "action",
+    ]

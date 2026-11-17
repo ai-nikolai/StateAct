@@ -51,6 +51,7 @@ WEBSHOP_KEYS = [
     "goal", "current_location", "current_selection", "thought", "action",
 ]
 TEXTCRAFT_KEYS = ["goal", "thought", "action"]
+TEXTCRAFT_STATEFUL_KEYS = ["goal", "inventory", "thought", "action"]
 
 
 def configure_benchmark_agent(agent, benchmark, name):
@@ -220,6 +221,15 @@ def run_webshop(args, llm):
     return logger.finish()
 
 
+def textcraft_prompt_order(agent, state_tracking=False):
+    """Prompt keys for TextCraft; state tracking adds the inventory."""
+    if agent in ("react", "agentbench"):
+        return ["thought", "action"]
+    if state_tracking:
+        return TEXTCRAFT_STATEFUL_KEYS
+    return TEXTCRAFT_KEYS
+
+
 def textcraft_stop(agent, observation, env):
     """End the episode when the agent claims completion.
 
@@ -244,7 +254,9 @@ def run_textcraft(args, llm):
         if args.agent in ("react", "agentbench")
         else textcraft_prompts.STATEACT_EXAMPLES
     )
-    prompt_order = ["thought", "action"] if args.agent in ("react", "agentbench") else TEXTCRAFT_KEYS
+    prompt_order = textcraft_prompt_order(
+        args.agent, getattr(args, "state_tracking", False)
+    )
     logger = RunLogger(
         "textcraft", agent=args.agent, model=args.model, trial=args.trial_name,
         results_folder=args.results_folder, split=f"depth={args.max_depth}",
@@ -379,8 +391,9 @@ def build_parser():
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
     parser.add_argument("--state-tracking", action="store_true",
-                        help="StateAct on ScienceWorld tracks "
-                             "goal/location/inventory/thought/action")
+                        help="StateAct tracks environment state: "
+                             "goal/location/inventory on ScienceWorld or "
+                             "goal/inventory on TextCraft")
     parser.add_argument("--dump-history", default=None,
                         help="Write failed episodes' histories to this folder")
     parser.add_argument("--verbose", action="store_true")

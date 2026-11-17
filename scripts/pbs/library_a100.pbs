@@ -173,9 +173,9 @@ if [ "${BENCHMARK}" = "scienceworld" ]; then
     if [ "${SMOKE}" = "1" ]; then
         EXTRA_ARGS="${EXTRA_ARGS} --smoke"
     fi
-    if [ "${STATE_TRACKING:-0}" = "1" ]; then
-        EXTRA_ARGS="${EXTRA_ARGS} --state-tracking"
-    fi
+fi
+if [ "${STATE_TRACKING:-0}" = "1" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --state-tracking"
 fi
 
 AGENTS="${AGENTS//,/ }"
