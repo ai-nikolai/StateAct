@@ -56,10 +56,10 @@ AGENT_KEYS = ["goal", "thought", "action"]
 STATEFUL_KEYS = ["goal", "location", "inventory", "thought", "action"]
 
 DEFAULTS = {
-    "alfworld": {"max_steps": 50, "eval_envs": 134},
-    "webshop": {"max_steps": 15, "eval_envs": 100},
-    "textcraft": {"max_steps": 40, "eval_envs": 100},
-    "scienceworld": {"max_steps": 100, "eval_envs": 30},
+    "alfworld": {"max_steps": 50, "eval_envs": 134, "keep_n_context": 15},
+    "webshop": {"max_steps": 15, "eval_envs": 100, "keep_n_context": 10},
+    "textcraft": {"max_steps": 40, "eval_envs": 100, "keep_n_context": 15},
+    "scienceworld": {"max_steps": 100, "eval_envs": 30, "keep_n_context": 15},
 }
 
 AGENT_CONFIG = {
@@ -83,7 +83,7 @@ TEXTCRAFT_DISCOVERY_SEED = 100
 
 
 def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
-               zero_shot=False, state_tracking=False):
+               zero_shot=False, state_tracking=False, keep_n_context=-1):
     """Build the benchmark agent used for exploration and evaluation."""
     config = AGENT_CONFIG[benchmark]
     prompt_order = config["prompt_order"]
@@ -95,6 +95,7 @@ def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
         "trajectories": trajectories,
         "prompt_order": prompt_order,
         "history_format": config["history_format"],
+        "keep_n_context": keep_n_context,
     }
     if config.get("stop"):
         common["stop"] = config["stop"]
@@ -249,6 +250,9 @@ def build_parser():
     parser.add_argument("--train-split", default=None)
     parser.add_argument("--eval-split", default=None)
     parser.add_argument("--webshop-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--keep-n-context", type=int, default=None,
+                        help="Interaction pairs kept in the prompt (defaults "
+                             "per benchmark to stay under the context limit)")
     parser.add_argument("--state-tracking", action="store_true",
                         help="Annotate trajectories with a state and ask "
                              "StateAct to track goal/location/inventory")
@@ -266,6 +270,8 @@ def main(argv=None):
         args.eval_envs = defaults["eval_envs"]
     if args.max_steps is None:
         args.max_steps = defaults["max_steps"]
+    if args.keep_n_context is None:
+        args.keep_n_context = defaults["keep_n_context"]
     if args.results_folder is None:
         args.results_folder = str(
             REPO_ROOT / "benchmarks" / f"{args.benchmark}_runs" / "results"
@@ -287,6 +293,7 @@ def main(argv=None):
         explorer = make_agent(
             args.benchmark, args.agent, llm, preamble, zero_shot=True,
             state_tracking=args.state_tracking,
+            keep_n_context=args.keep_n_context,
         )
         discovery = zero_shot.discover(
             explorer,
@@ -332,6 +339,7 @@ def main(argv=None):
             trajectories=successful or None,
             zero_shot=not successful,
             state_tracking=args.state_tracking,
+            keep_n_context=args.keep_n_context,
         )
 
     evaluate(agent_factory, eval_env, args.benchmark, args, logger)

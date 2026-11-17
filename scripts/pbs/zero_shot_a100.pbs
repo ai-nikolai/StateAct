@@ -33,7 +33,15 @@ TRAIN_ENVS="${TRAIN_ENVS:-6}"
 DISCOVERY_VARIATIONS="${DISCOVERY_VARIATIONS:-3}"
 VARIATIONS="${VARIATIONS:-5}"
 SEED="${SEED:-42}"
-PORT="${PORT:-8000}"
+if [ -z "${PORT:-}" ]; then
+    # Several jobs can share a node; a fixed 8000 makes one job silently use
+    # another job's server (then fail when that job exits). Derive a port from
+    # the job id instead.
+    JOB_NUM="${PBS_JOBID:-$$}"
+    JOB_NUM="${JOB_NUM%%.*}"
+    JOB_NUM="${JOB_NUM//[^0-9]/}"
+    PORT=$(( 8000 + (JOB_NUM % 5000) ))
+fi
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}"
 
 case "${BENCHMARK}" in

@@ -37,7 +37,15 @@ MODEL="${MODEL:-Qwen/Qwen2.5-14B-Instruct}"
 AGENTS="${AGENTS:-react stateact}"
 KEEP_N_CONTEXT="${KEEP_N_CONTEXT:--1}"
 SEED="${SEED:-42}"
-PORT="${PORT:-8000}"
+if [ -z "${PORT:-}" ]; then
+    # Several jobs can share a node; a fixed 8000 makes one job silently use
+    # another job's server (then fail when that job exits). Derive a port from
+    # the job id instead.
+    JOB_NUM="${PBS_JOBID:-$$}"
+    JOB_NUM="${JOB_NUM%%.*}"
+    JOB_NUM="${JOB_NUM//[^0-9]/}"
+    PORT=$(( 8000 + (JOB_NUM % 5000) ))
+fi
 SPLIT="${SPLIT:-ood_test}"
 SMOKE="${SMOKE:-0}"
 SCIENCEWORLD_VARIATIONS="${SCIENCEWORLD_VARIATIONS:-1}"
