@@ -68,6 +68,9 @@ def configure_benchmark_agent(agent, benchmark, name):
     elif benchmark == "textcraft" and name in ("stateact", "stateact-json"):
         agent.max_turns = 1
         agent.fallback_to_raw = True
+    elif benchmark == "webshop":
+        agent.max_turns = 1
+        agent.fallback_to_raw = True
     return agent
 
 

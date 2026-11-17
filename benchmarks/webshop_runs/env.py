@@ -265,7 +265,14 @@ class WebshopClient:
         return observation, {"reward": reward, "done": done}
 
     def step(self, action):
-        observation, reward, done = self.env.step(self.episode_name(), action)
+        try:
+            observation, reward, done = self.env.step(
+                self.episode_name(), action
+            )
+        except AssertionError:
+            # The original runner turned an unusable action into an
+            # observation and kept playing.
+            observation, reward, done = "Invalid action!", 0.0, False
         return observation, reward, done, {"reward": reward, "done": done}
 
     def episode_name(self):
