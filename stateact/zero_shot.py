@@ -215,8 +215,8 @@ def _needs_state_extraction(trajectory):
 
 def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
              max_steps=50, annotate="auto", extract_state="auto",
-             use_env_preamble=True, reset_env=None, save_path=None,
-             verbose=False):
+             use_env_preamble=True, reset_env=None, action_transform=None,
+             save_path=None, verbose=False):
     """Explore ``env`` with ``agent`` and collect trajectories.
 
     Parameters
@@ -247,6 +247,9 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
     reset_env:
         Optional ``callable(env, index, attempt) -> observation`` for
         environments that need a task/seed argument in ``reset``.
+    action_transform:
+        Optional ``callable(action) -> action`` applied before ``env.step``
+        (ALFWorld's put-action grammar correction).
     save_path:
         Optional JSON output path.
 
@@ -311,6 +314,8 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
                 except Exception as exc:  # noqa: BLE001 - keep discovering
                     error = f"agent: {type(exc).__name__}: {exc}"
                     break
+                if action_transform is not None:
+                    action = action_transform(action)
                 state_dict = state if isinstance(state, dict) else {}
                 thought = (
                     state if isinstance(state, str)

@@ -418,3 +418,74 @@ def test_prompt_order_is_validated():
         agents.StateActAgent(
             llm=FakeLLM([]), prompt_order=["goal", "goal", "action"],
         )
+
+
+def test_run_episode_applies_action_transform():
+    from stateact.main_loop import run_episode
+
+    class RecordingEnv(BaseEnv):
+        def __init__(self):
+            super().__init__()
+            self.actions = []
+
+        def reset(self):
+            self.done = False
+            self.reward = 0.0
+            return "obs"
+
+        def step(self, action):
+            self.actions.append(action)
+            self.done = True
+            self.reward = 1.0
+            return "done"
+
+    class Agent:
+        def run_step(self, observation):
+            return "put pan 1 on countertop 2", ""
+
+        def reset(self):
+            pass
+
+    env = RecordingEnv()
+    run_episode(
+        Agent(), env, max_steps=2,
+        action_transform=lambda action: action.replace(" on ", " in/on "),
+    )
+
+    assert env.actions == ["put pan 1 in/on countertop 2"]
+
+
+def test_zero_shot_discovery_applies_action_transform():
+    from stateact import zero_shot
+
+    class RecordingEnv(BaseEnv):
+        def __init__(self):
+            super().__init__()
+            self.actions = []
+
+        def reset(self):
+            self.done = False
+            self.reward = 0.0
+            return "obs"
+
+        def step(self, action):
+            self.actions.append(action)
+            self.done = True
+            self.reward = 1.0
+            return "done"
+
+    class Agent:
+        def run_step(self, observation):
+            return "put pan 1 on countertop 2", ""
+
+        def reset(self):
+            pass
+
+    env = RecordingEnv()
+    zero_shot.discover(
+        Agent(), env, total_attempts=1, total_envs=1, max_steps=1,
+        annotate=False, extract_state=False,
+        action_transform=lambda action: action.replace(" on ", " in/on "),
+    )
+
+    assert env.actions == ["put pan 1 in/on countertop 2"]

@@ -204,6 +204,14 @@ def evaluation_size(benchmark, args):
     return args.eval_envs
 
 
+def action_transform(benchmark):
+    if benchmark != "alfworld":
+        return None
+    from benchmarks.run import alfworld_action
+
+    return alfworld_action
+
+
 def stop_hook(benchmark):
     if benchmark != "textcraft":
         return None
@@ -221,6 +229,7 @@ def evaluate(agent_factory, env, benchmark, args, logger):
         record = run_episode(
             agent, env, max_steps=args.max_steps, observation=observation,
             reset=False, verbose=args.verbose, stop_when=stop_hook(benchmark),
+            action_transform=action_transform(benchmark),
         )
         if benchmark == "scienceworld":
             details["score"] = env.score
@@ -306,6 +315,7 @@ def main(argv=None):
             strategy=args.variant,
             max_steps=args.max_steps,
             extract_state=True if args.state_tracking else "auto",
+            action_transform=action_transform(args.benchmark),
             reset_env=discovery_reset(args.benchmark, args),
             verbose=args.verbose,
         )

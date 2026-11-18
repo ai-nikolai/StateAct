@@ -122,3 +122,17 @@ def test_textcraft_prompt_order_with_state_tracking():
     assert textcraft_prompt_order("react", state_tracking=True) == [
         "thought", "action",
     ]
+
+
+def test_alfworld_put_action_correction():
+    from benchmarks.run import alfworld_action
+
+    assert alfworld_action("put pan 1 on countertop 2") == (
+        "move pan 1 to countertop 2"
+    )
+    assert alfworld_action("put pan 1 in/on countertop 2") == (
+        "move pan 1 to countertop 2"
+    )
+    assert alfworld_action("take pan 1 from stoveburner 2") == (
+        "take pan 1 from stoveburner 2"
+    )

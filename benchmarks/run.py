@@ -54,6 +54,16 @@ TEXTCRAFT_KEYS = ["goal", "thought", "action"]
 TEXTCRAFT_STATEFUL_KEYS = ["goal", "inventory", "thought", "action"]
 
 
+def alfworld_action(action):
+    """ALFWorld's put-action grammar correction from the original runner."""
+    from stateact.parsing import transform_put_action
+
+    corrected, _changed = transform_put_action(
+        action, transform_to_move_syntax=True
+    )
+    return corrected
+
+
 def configure_benchmark_agent(agent, benchmark, name):
     """Match the original paper runners' parsing behaviour.
 
@@ -172,6 +182,7 @@ def run_alfworld(args, llm):
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
+            action_transform=alfworld_action,
         )
         warn_on_error(args.start + offset, record)
         dump_episode(args, "alfworld", args.start + offset, agent, record)
