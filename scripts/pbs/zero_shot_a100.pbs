@@ -42,7 +42,7 @@ if [ -z "${PORT:-}" ]; then
     JOB_NUM="${JOB_NUM//[^0-9]/}"
     PORT=$(( 8000 + (JOB_NUM % 5000) ))
 fi
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}"
 
 case "${BENCHMARK}" in
     alfworld)

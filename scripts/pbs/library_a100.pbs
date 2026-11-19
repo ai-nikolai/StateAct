@@ -52,10 +52,10 @@ SCIENCEWORLD_VARIATIONS="${SCIENCEWORLD_VARIATIONS:-1}"
 WEBSHOP_SIMG="${WEBSHOP_SIMG:-${REPO_ROOT}/benchmarks/webshop_runs/webshop.simg}"
 
 case "${BENCHMARK}" in
-    alfworld)    CONDA_ENV="${CONDA_ENV:-env_alfworld}"; NUM_ENVS="${NUM_ENVS:-134}"; MAX_STEPS="${MAX_STEPS:-50}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}" ;;
-    webshop)     CONDA_ENV="${CONDA_ENV:-env_webshop}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-15}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}" ;;
-    textcraft)   CONDA_ENV="${CONDA_ENV:-env_textcraft}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-40}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}" ;;
-    scienceworld) CONDA_ENV="${CONDA_ENV:-env_stateact}"; NUM_ENVS="${NUM_ENVS:-0}"; MAX_STEPS="${MAX_STEPS:-100}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-16000}" ;;
+    alfworld)    CONDA_ENV="${CONDA_ENV:-env_alfworld}"; NUM_ENVS="${NUM_ENVS:-134}"; MAX_STEPS="${MAX_STEPS:-50}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    webshop)     CONDA_ENV="${CONDA_ENV:-env_webshop}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-15}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    textcraft)   CONDA_ENV="${CONDA_ENV:-env_textcraft}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-40}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    scienceworld) CONDA_ENV="${CONDA_ENV:-env_stateact}"; NUM_ENVS="${NUM_ENVS:-0}"; MAX_STEPS="${MAX_STEPS:-100}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
     *) echo "Unknown benchmark: ${BENCHMARK}" >&2; exit 2 ;;
 esac
 

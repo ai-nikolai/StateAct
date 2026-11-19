@@ -138,3 +138,22 @@ def test_alfworld_put_action_correction():
         "take pan 1 from stoveburner 2"
     ) == "take pan 1 from stoveburner 2"
 
+
+
+def test_textcraft_assistant_prefix_matches_the_demonstrations():
+    from benchmarks.textcraft_runs import agent as textcraft_agent
+
+    agent = make_agent(
+        "stateact", FakeLLM(), "", ["goal", "thought", "action"], -1,
+        system_prompt="P", format_instructions="", history_format="raw",
+    )
+    textcraft_agent.configure(agent, "stateact")
+    agent.history.append({"role": "user", "content": "obs"})
+    agent.history.append(
+        {"role": "assistant", "content": "goal: g\nthought: t\naction: inventory"}
+    )
+
+    prompt = agent.build_prompt()
+
+    assert "> goal: g" in prompt
+    assert ">goal:" not in prompt

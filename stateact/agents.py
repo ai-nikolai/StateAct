@@ -49,7 +49,8 @@ class BaseAgent:
                  history_format="labelled", turn_start="<turn>",
                  turn_end="</turn>", mode="few-shot", trajectories=None,
                  trailing_prompt=">", fallback_to_raw=False,
-                 turn_observation_prefix="", max_history_chars=None):
+                 turn_observation_prefix="", max_history_chars=None,
+                 assistant_prefix=">"):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -94,6 +95,9 @@ class BaseAgent:
         # and the current step are always kept). Prevents 16k context errors
         # when model responses are long.
         self.max_history_chars = max_history_chars
+        # Prefix for assistant turns in raw/labelled history (TextCraft's
+        # examples write "> goal:", ALFWorld's write ">goal:").
+        self.assistant_prefix = assistant_prefix
         # When the model never produces an action, the original benchmark
         # runners sent the raw response to the environment and continued.
         self.fallback_to_raw = fallback_to_raw
@@ -250,7 +254,7 @@ class BaseAgent:
                 content = entry["content"]
                 parts.append(f"Observation: {content}" if labelled else content)
             else:
-                parts.append(">" + entry["content"])
+                parts.append(self.assistant_prefix + entry["content"])
         if self.trailing_prompt is not None:
             parts.append(self.trailing_prompt)
         return "\n".join(parts)
