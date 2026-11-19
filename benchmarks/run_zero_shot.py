@@ -19,6 +19,7 @@ Example::
 """
 
 import argparse
+import importlib
 import json
 import os
 import sys
@@ -45,19 +46,6 @@ BENCHMARKS = ("alfworld", "webshop", "textcraft", "scienceworld")
 AGENTS = ("react", "stateact")
 VARIANTS = ("zero-shot", "simple", "bootstrap")
 
-ALFWORLD_KEYS = [
-    "goal", "current_location", "current_inventory", "locations_visited",
-    "thought", "action",
-]
-WEBSHOP_KEYS = [
-    "goal", "current_location", "current_selection", "thought", "action",
-]
-AGENT_KEYS = ["goal", "thought", "action"]
-STATEFUL_KEYS = {
-    "scienceworld": ["goal", "location", "inventory", "thought", "action"],
-    "textcraft": ["goal", "inventory", "thought", "action"],
-}
-
 DEFAULTS = {
     "alfworld": {"max_steps": 50, "eval_envs": 134, "keep_n_context": 15},
     "webshop": {"max_steps": 15, "eval_envs": 100, "keep_n_context": 10},
@@ -65,55 +53,39 @@ DEFAULTS = {
     "scienceworld": {"max_steps": 100, "eval_envs": 30, "keep_n_context": 15},
 }
 
-AGENT_CONFIG = {
-    "alfworld": {
-        "prompt_order": ALFWORLD_KEYS, "history_format": "raw",
-    },
-    "webshop": {
-        "prompt_order": WEBSHOP_KEYS, "history_format": "turns",
-        "stop": ["</turn>"],
-    },
-    "textcraft": {
-        "prompt_order": AGENT_KEYS, "history_format": "raw",
-    },
-    "scienceworld": {
-        "prompt_order": AGENT_KEYS, "history_format": "labelled",
-    },
-}
-
 # TextCraft discovery seeds; the paper's evaluation uses 0-99.
 TEXTCRAFT_DISCOVERY_SEED = 100
+
+
+def agent_module(benchmark):
+    """The benchmark's prompt/agent configuration module."""
+    return importlib.import_module(f"benchmarks.{benchmark}_runs.agent")
 
 
 def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
                zero_shot=False, state_tracking=False, keep_n_context=-1):
     """Build the benchmark agent used for exploration and evaluation."""
-    config = AGENT_CONFIG[benchmark]
-    prompt_order = config["prompt_order"]
-    if state_tracking and name == "stateact":
-        prompt_order = STATEFUL_KEYS.get(benchmark, prompt_order)
+    config = agent_module(benchmark)
     common = {
         "llm": llm,
         "system_prompt": system_prompt,
         "trajectories": trajectories,
-        "prompt_order": prompt_order,
-        "history_format": config["history_format"],
+        "prompt_order": config.prompt_order(name, state_tracking),
+        "history_format": config.HISTORY_FORMAT,
         "keep_n_context": keep_n_context,
+        "turn_observation_prefix": config.TURN_OBSERVATION_PREFIX,
     }
-    if config.get("stop"):
-        common["stop"] = config["stop"]
+    if config.STOP:
+        common["stop"] = config.STOP
     if zero_shot:
         common["mode"] = "zero-shot"
     if name == "react":
-        common["prompt_order"] = ["thought", "action"]
         agent = ReActAgent(**common)
     elif name == "stateact":
         agent = StateActAgent(format="string", **common)
     else:
         raise ValueError(f"Unknown agent: {name}")
-    from benchmarks.run import configure_benchmark_agent
-
-    return configure_benchmark_agent(agent, benchmark, name)
+    return config.configure(agent, name)
 
 
 def build_env(benchmark, args, split=None, prefix=None):
@@ -204,20 +176,6 @@ def evaluation_size(benchmark, args):
     return args.eval_envs
 
 
-def action_transform(benchmark):
-    if benchmark != "alfworld":
-        return None
-    from benchmarks.run import alfworld_action
-
-    return alfworld_action
-
-
-def stop_hook(benchmark):
-    # TextCraft success is environment-scored: the model's "Task Completed!"
-    # claims fire on sub-goals and must not end the episode or count as wins.
-    return None
-
-
 def evaluate(agent_factory, env, benchmark, args, logger):
     """Evaluate ``agent_factory()`` on the benchmark's test set."""
     for index, env_type, observation, details in evaluation_episodes(
@@ -226,8 +184,8 @@ def evaluate(agent_factory, env, benchmark, args, logger):
         agent = agent_factory()
         record = run_episode(
             agent, env, max_steps=args.max_steps, observation=observation,
-            reset=False, verbose=args.verbose, stop_when=stop_hook(benchmark),
-            action_transform=action_transform(benchmark),
+            reset=False, verbose=args.verbose,
+            action_transform=agent_module(benchmark).action_transform,
         )
         if benchmark == "scienceworld":
             details["score"] = env.score
@@ -313,7 +271,9 @@ def main(argv=None):
             strategy=args.variant,
             max_steps=args.max_steps,
             extract_state=True if args.state_tracking else "auto",
-            action_transform=action_transform(args.benchmark),
+            action_transform=agent_module(
+                args.benchmark
+            ).action_transform,
             reset_env=discovery_reset(args.benchmark, args),
             verbose=args.verbose,
         )

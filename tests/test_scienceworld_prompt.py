@@ -7,7 +7,8 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from benchmarks.run import make_agent, scienceworld_prompt  # noqa: E402
+from benchmarks.run import make_agent  # noqa: E402
+from benchmarks.scienceworld_runs import agent as sw_agent  # noqa: E402
 from benchmarks.scienceworld_runs import prompts as sp  # noqa: E402
 
 
@@ -22,7 +23,7 @@ class FakeLLM:
 
 
 def build_prompt(state_tracking):
-    base, order, fmt = scienceworld_prompt(
+    base, order, fmt = sw_agent.system_prompt(
         "stateact", state_tracking=state_tracking
     )
     agent = make_agent(
@@ -73,7 +74,7 @@ def test_state_tracking_agent_parses_location_and_inventory():
         "thought: I need to find water.\n"
         "action: look around"
     )
-    base, order, fmt = scienceworld_prompt("stateact", state_tracking=True)
+    base, order, fmt = sw_agent.system_prompt("stateact", state_tracking=True)
     agent = make_agent(
         "stateact", FakeLLM(response), "", order, -1, system_prompt=base,
         format_instructions=fmt,

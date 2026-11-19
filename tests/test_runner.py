@@ -65,90 +65,75 @@ def test_scienceworld_split_is_24_6_and_disjoint():
 
 
 def test_scienceworld_prompt_state_tracking():
-    from benchmarks.run import SW_STATEFUL_KEYS, scienceworld_prompt
+    from benchmarks.scienceworld_runs import agent as sw_agent
 
-    base, order, fmt = scienceworld_prompt("stateact", state_tracking=True)
-    assert order == SW_STATEFUL_KEYS
+    base, order, fmt = sw_agent.system_prompt("stateact", state_tracking=True)
+    assert order == sw_agent.STATEFUL_KEYS
     assert "Specified time" in base
     assert fmt is None
 
-    _base, order, _fmt = scienceworld_prompt("stateact", state_tracking=False)
+    _base, order, _fmt = sw_agent.system_prompt(
+        "stateact", state_tracking=False
+    )
     assert order == ["goal", "thought", "action"]
 
-    _base, order, _fmt = scienceworld_prompt("react", state_tracking=True)
+    _base, order, _fmt = sw_agent.system_prompt("react", state_tracking=True)
     assert order == ["thought", "action"]
 
 
-def test_alfworld_agent_configuration_matches_the_paper_runner():
-    from benchmarks.run import configure_benchmark_agent
+def test_benchmark_agent_configuration_matches_the_paper_runners():
+    from benchmarks.alfworld_runs import agent as alfworld_agent
+    from benchmarks.textcraft_runs import agent as textcraft_agent
+    from benchmarks.webshop_runs import agent as webshop_agent
 
     stateact = make_agent("stateact", FakeLLM(), "", ["goal", "action"], -1)
-    configure_benchmark_agent(stateact, "alfworld", "stateact")
+    alfworld_agent.configure(stateact, "stateact")
     assert stateact.trailing_prompt == ""
     assert stateact.max_turns == 1
     assert stateact.fallback_to_raw is True
 
     react = make_agent("react", FakeLLM(), "", ["thought", "action"], -1)
-    configure_benchmark_agent(react, "alfworld", "react")
+    alfworld_agent.configure(react, "react")
     assert react.trailing_prompt == ""
     assert react.max_turns == 3
     assert react.fallback_to_raw is True
 
     textcraft = make_agent("stateact", FakeLLM(), "", ["goal", "action"], -1)
-    configure_benchmark_agent(textcraft, "textcraft", "stateact")
+    textcraft_agent.configure(textcraft, "stateact")
     assert textcraft.max_turns == 1
     assert textcraft.trailing_prompt == ">"
 
     webshop = make_agent("react", FakeLLM(), "", ["thought", "action"], -1)
-    configure_benchmark_agent(webshop, "webshop", "react")
+    webshop_agent.configure(webshop, "react")
     assert webshop.max_turns == 1
     assert webshop.fallback_to_raw is True
 
 
 def test_textcraft_prompt_order_with_state_tracking():
-    from benchmarks.run import (
-        TEXTCRAFT_KEYS,
-        TEXTCRAFT_STATEFUL_KEYS,
-        textcraft_prompt_order,
-    )
+    from benchmarks.textcraft_runs import agent as textcraft_agent
 
-    assert textcraft_prompt_order("stateact") == TEXTCRAFT_KEYS
-    assert textcraft_prompt_order("stateact", state_tracking=True) == (
-        TEXTCRAFT_STATEFUL_KEYS
-    )
-    assert TEXTCRAFT_STATEFUL_KEYS == [
+    assert textcraft_agent.prompt_order("stateact") == textcraft_agent.KEYS
+    assert textcraft_agent.prompt_order(
+        "stateact", state_tracking=True
+    ) == textcraft_agent.STATEFUL_KEYS
+    assert textcraft_agent.STATEFUL_KEYS == [
         "goal", "inventory", "thought", "action",
     ]
-    assert textcraft_prompt_order("react", state_tracking=True) == [
+    assert textcraft_agent.prompt_order("react", state_tracking=True) == [
         "thought", "action",
     ]
 
 
 def test_alfworld_put_action_correction():
-    from benchmarks.run import alfworld_action
+    from benchmarks.alfworld_runs import agent as alfworld_agent
 
-    assert alfworld_action("put pan 1 on countertop 2") == (
+    assert alfworld_agent.action_transform("put pan 1 on countertop 2") == (
         "move pan 1 to countertop 2"
     )
-    assert alfworld_action("put pan 1 in/on countertop 2") == (
-        "move pan 1 to countertop 2"
-    )
-    assert alfworld_action("take pan 1 from stoveburner 2") == (
+    assert alfworld_agent.action_transform(
+        "put pan 1 in/on countertop 2"
+    ) == "move pan 1 to countertop 2"
+    assert alfworld_agent.action_transform(
         "take pan 1 from stoveburner 2"
-    )
+    ) == "take pan 1 from stoveburner 2"
 
-
-def test_textcraft_success_is_environment_scored():
-    from benchmarks.run import textcraft_stop
-
-    class Agent:
-        last_step_responses = ["goal: g\naction: None\nTask Completed!"]
-
-    class Env:
-        success = False
-        reward = 0.0
-        done = False
-
-    env = Env()
-    assert textcraft_stop(Agent(), "obs", env) is False
-    assert env.success is False

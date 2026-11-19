@@ -21,6 +21,11 @@ python benchmarks/run.py --benchmark <alfworld|webshop|textcraft|scienceworld> \
 
 The model URL must be an OpenAI-compatible server (local vLLM or remote).
 
+Each benchmark owns its prompt/history/parsing quirks in
+`<bench>_runs/agent.py` (output keys, history format, stop tokens, action
+correction, single-call fallback), so `run.py` and `run_zero_shot.py` stay
+generic.
+
 Zero-shot discovery experiments (ScienceWorld: zero-shot vs simple vs
 bootstrap, ReAct and StateAct) run through
 [`run_zero_shot.py`](run_zero_shot.py); see
@@ -31,10 +36,12 @@ bootstrap, ReAct and StateAct) run through
 ```text
 benchmarks/
   run.py                 # generic library runner
-  alfworld_runs/         # config, prompts, prompt builders
-  webshop_runs/          # prompt artefacts + server client
-  textcraft_runs/        # prompt artefacts
-  scienceworld_runs/     # docs/requirements
+  run_zero_shot.py       # discovery experiments (all benchmarks)
+  preambles.py           # zero-shot environment preambles
+  alfworld_runs/         # config, prompts, agent.py (keys, correction)
+  webshop_runs/          # prompt artefacts, agent.py, server client
+  textcraft_runs/        # prompt artefacts, agent.py
+  scienceworld_runs/     # prompts, agent.py, splits, requirements
 ```
 
 ## Cluster

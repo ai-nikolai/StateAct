@@ -37,61 +37,18 @@ from stateact.envs import (  # noqa: E402
 from stateact.main_loop import run_episode  # noqa: E402
 from stateact.results import RunLogger  # noqa: E402
 
-from benchmarks.textcraft_runs import prompts as textcraft_prompts  # noqa: E402
-from benchmarks.webshop_runs import prompts as webshop_prompts  # noqa: E402
-
-
 AGENTS = ("react", "agentbench", "stateact", "stateact-json")
-
-ALFWORLD_KEYS = [
-    "goal", "current_location", "current_inventory", "locations_visited",
-    "thought", "action",
-]
-WEBSHOP_KEYS = [
-    "goal", "current_location", "current_selection", "thought", "action",
-]
-TEXTCRAFT_KEYS = ["goal", "thought", "action"]
-TEXTCRAFT_STATEFUL_KEYS = ["goal", "inventory", "thought", "action"]
-
-
-def alfworld_action(action):
-    """ALFWorld's put-action grammar correction from the original runner."""
-    from stateact.parsing import transform_put_action
-
-    corrected, _changed = transform_put_action(
-        action, transform_to_move_syntax=True
-    )
-    return corrected
-
-
-def configure_benchmark_agent(agent, benchmark, name):
-    """Match the original paper runners' parsing behaviour.
-
-    ALFWorld's prompt ends right after the observation (no trailing ">"), and
-    StateAct made a single model call per step; a response without ``action:``
-    was sent to the environment as-is instead of ending the episode.
-    """
-    if benchmark == "alfworld":
-        agent.trailing_prompt = ""
-        agent.fallback_to_raw = True
-        if name in ("stateact", "stateact-json"):
-            agent.max_turns = 1
-    elif benchmark == "textcraft" and name in ("stateact", "stateact-json"):
-        agent.max_turns = 1
-        agent.fallback_to_raw = True
-    elif benchmark == "webshop":
-        agent.max_turns = 1
-        agent.fallback_to_raw = True
-    return agent
 
 
 def make_agent(name, llm, examples, prompt_order, keep_n_context,
                system_prompt="", format_instructions=None,
-               history_format="labelled", stop=None):
+               history_format="labelled", stop=None,
+               turn_observation_prefix=""):
     common = dict(
         llm=llm, example_trajectories=examples, prompt_order=prompt_order,
         keep_n_context=keep_n_context, system_prompt=system_prompt,
         history_format=history_format,
+        turn_observation_prefix=turn_observation_prefix,
     )
     if format_instructions is not None:
         common["format_instructions"] = format_instructions
@@ -139,7 +96,7 @@ def dump_episode(args, benchmark, index, agent, record):
 
 
 def run_alfworld(args, llm):
-    from prompt_builders import generate_prompt_from_example, get_prompt_example
+    from benchmarks.alfworld_runs import agent as alfworld_agent
 
     env = AlfworldEnv(
         args.split or "ood_test",
@@ -150,39 +107,22 @@ def run_alfworld(args, llm):
         results_folder=args.results_folder, split=args.split or "ood_test",
         num_envs=args.num_envs,
     )
-    prompt_agent = (
-        args.agent if args.agent in ("react", "agentbench") else "stateact"
-    )
-    prompt_order = (
-        ["thought", "action"] if prompt_agent in ("react", "agentbench")
-        else ALFWORLD_KEYS
-    )
+    prompt_order = alfworld_agent.prompt_order(args.agent)
 
     for offset in range(args.num_envs):
         observation = env.reset()
         env_type = env.info.get("env_type", "put")
-        _name, examples, base_prompt, count = get_prompt_example(
-            prompt_agent, env_type, [1, 0], 1,
-            generate_prompt=True,
-            keys_to_use=ALFWORLD_KEYS if prompt_agent == "stateact" else [],
-        )
-        # Use the full paper prompt (base prompt + examples + task message) as
-        # the agent's static context; the interaction history is appended after
-        # it, exactly like the original ALFWorld runner.
-        full_prompt = generate_prompt_from_example(
-            examples, number_of_examples=count, base_prompt=base_prompt,
-            return_raw_prompt=True,
-        )
+        full_prompt = alfworld_agent.build_prompt(env_type, args.agent)
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
-            history_format="raw",
+            history_format=alfworld_agent.HISTORY_FORMAT,
         )
-        configure_benchmark_agent(agent, "alfworld", args.agent)
+        alfworld_agent.configure(agent, args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
-            action_transform=alfworld_action,
+            action_transform=alfworld_agent.action_transform,
         )
         warn_on_error(args.start + offset, record)
         dump_episode(args, "alfworld", args.start + offset, agent, record)
@@ -196,15 +136,13 @@ def run_alfworld(args, llm):
 
 
 def run_webshop(args, llm):
+    from benchmarks.webshop_runs import agent as webshop_agent
     from benchmarks.webshop_runs.env import WebshopClient
 
     client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
     env = WebshopEnv(client)
-    full_prompt = (
-        webshop_prompts.REACT_EXAMPLES if args.agent in ("react", "agentbench")
-        else webshop_prompts.STATEACT_EXAMPLES
-    )
-    prompt_order = ["thought", "action"] if args.agent in ("react", "agentbench") else WEBSHOP_KEYS
+    full_prompt = webshop_agent.system_prompt(args.agent)
+    prompt_order = webshop_agent.prompt_order(args.agent)
     logger = RunLogger(
         "webshop", agent=args.agent, model=args.model, trial=args.trial_name,
         results_folder=args.results_folder, split=args.webshop_url,
@@ -215,9 +153,11 @@ def run_webshop(args, llm):
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
-            history_format="turns", stop=["</turn>"],
+            history_format=webshop_agent.HISTORY_FORMAT,
+            stop=webshop_agent.STOP,
+            turn_observation_prefix=webshop_agent.TURN_OBSERVATION_PREFIX,
         )
-        configure_benchmark_agent(agent, "webshop", args.agent)
+        webshop_agent.configure(agent, args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
@@ -233,34 +173,12 @@ def run_webshop(args, llm):
     return logger.finish()
 
 
-def textcraft_prompt_order(agent, state_tracking=False):
-    """Prompt keys for TextCraft; state tracking adds the inventory."""
-    if agent in ("react", "agentbench"):
-        return ["thought", "action"]
-    if state_tracking:
-        return TEXTCRAFT_STATEFUL_KEYS
-    return TEXTCRAFT_KEYS
-
-
-def textcraft_stop(agent, observation, env):
-    """Deprecated: TextCraft success is environment-scored.
-
-    The original runner treated "Task Completed!" as success, but models claim
-    completion after sub-goals (e.g. after crafting paper), which produced
-    episodes with reward 0 counted as wins. The runner now relies on
-    ``TextcraftEnv.success`` (crafted the goal) and ``env.done``.
-    """
-    return False
-
-
 def run_textcraft(args, llm):
+    from benchmarks.textcraft_runs import agent as textcraft_agent
+
     env = TextcraftEnv()
-    full_prompt = (
-        textcraft_prompts.REACT_EXAMPLES
-        if args.agent in ("react", "agentbench")
-        else textcraft_prompts.STATEACT_EXAMPLES
-    )
-    prompt_order = textcraft_prompt_order(
+    full_prompt = textcraft_agent.system_prompt(args.agent)
+    prompt_order = textcraft_agent.prompt_order(
         args.agent, getattr(args, "state_tracking", False)
     )
     logger = RunLogger(
@@ -274,9 +192,9 @@ def run_textcraft(args, llm):
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
-            history_format="raw",
+            history_format=textcraft_agent.HISTORY_FORMAT,
         )
-        configure_benchmark_agent(agent, "textcraft", args.agent)
+        textcraft_agent.configure(agent, args.agent)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
@@ -292,25 +210,8 @@ def run_textcraft(args, llm):
     return logger.finish()
 
 
-SW_STATEFUL_KEYS = [
-    "goal", "location", "inventory", "thought", "action",
-]
-
-
-def scienceworld_prompt(agent, state_tracking=False):
-    """Return (base_prompt, prompt_order, format_instructions)."""
-    from benchmarks.scienceworld_runs import prompts as scienceworld_prompts
-
-    if agent in ("react", "agentbench"):
-        return scienceworld_prompts.REACT_PROMPT, ["thought", "action"], ""
-    prompt_order = (
-        list(SW_STATEFUL_KEYS) if state_tracking
-        else ["goal", "thought", "action"]
-    )
-    return scienceworld_prompts.STATEACT_PROMPT, prompt_order, None
-
-
 def run_scienceworld(args, llm):
+    from benchmarks.scienceworld_runs import agent as scienceworld_agent
     from benchmarks.scienceworld_runs import splits as scienceworld_splits
 
     env = ScienceWorldEnv(
@@ -340,7 +241,7 @@ def run_scienceworld(args, llm):
             observation = env.reset(task_name=task, variation=variation)
             observation = env.describe(observation)
             base_prompt, prompt_order, format_instructions = (
-                scienceworld_prompt(
+                scienceworld_agent.system_prompt(
                     args.agent,
                     state_tracking=getattr(args, "state_tracking", False),
                 )

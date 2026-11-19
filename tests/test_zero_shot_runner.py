@@ -9,8 +9,8 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from benchmarks.run_zero_shot import (  # noqa: E402
-    AGENT_CONFIG,
     TEXTCRAFT_DISCOVERY_SEED,
+    agent_module,
     discovery_reset,
     evaluate,
     evaluation_episodes,
@@ -66,7 +66,9 @@ def test_make_agent_uses_benchmark_configuration():
     webshop_agent = make_agent("webshop", "stateact", FakeLLM(), "P")
     assert webshop_agent.history_format == "turns"
     assert webshop_agent.stop == ["</turn>"]
-    assert webshop_agent.prompt_order == AGENT_CONFIG["webshop"]["prompt_order"]
+    assert webshop_agent.prompt_order == agent_module("webshop").prompt_order(
+        "stateact"
+    )
 
     alfworld_agent = make_agent("alfworld", "react", FakeLLM(), "P")
     assert alfworld_agent.history_format == "raw"

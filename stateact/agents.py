@@ -48,7 +48,8 @@ class BaseAgent:
                  max_turns=3, verbose=False, keep_n_context=-1,
                  history_format="labelled", turn_start="<turn>",
                  turn_end="</turn>", mode="few-shot", trajectories=None,
-                 trailing_prompt=">", fallback_to_raw=False):
+                 trailing_prompt=">", fallback_to_raw=False,
+                 turn_observation_prefix=""):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -86,6 +87,9 @@ class BaseAgent:
         # Text prompts end with this cue (the paper's ALFWorld prompt does not
         # use one; set it to "" to end with the observation + newline).
         self.trailing_prompt = trailing_prompt
+        # Prefix for user turns after the first in "turns" mode (the WebShop
+        # prompt writes "Observation: ..."; the library default is plain).
+        self.turn_observation_prefix = turn_observation_prefix
         # When the model never produces an action, the original benchmark
         # runners sent the raw response to the environment and continued.
         self.fallback_to_raw = fallback_to_raw
@@ -206,10 +210,8 @@ class BaseAgent:
             for entry in self._visible_history(current_step_start):
                 content = entry["content"]
                 if entry["role"] == "user":
-                    # The paper's WebShop prompt shows every observation after
-                    # the initial page as "Observation: ...".
-                    if seen_observation:
-                        content = "Observation: " + content
+                    if seen_observation and self.turn_observation_prefix:
+                        content = self.turn_observation_prefix + content
                     seen_observation = True
                 parts.append(f"{self.turn_start}\n{content}\n{self.turn_end}")
             parts.append(self.turn_start)

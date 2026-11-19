@@ -496,6 +496,7 @@ def test_turns_format_prefixes_observations_after_the_first():
     agent = agents.ReActAgent(
         llm=llm, system_prompt="PROMPT", format_instructions="",
         history_format="turns", stop=["</turn>"],
+        turn_observation_prefix="Observation: ",
     )
 
     agent.run_step("init page")
