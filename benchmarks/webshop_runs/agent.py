@@ -13,6 +13,8 @@ KEYS = [
 STATEFUL_KEYS = None
 HISTORY_FORMAT = "turns"
 STOP = ["</turn>"]
+LLM_MODE = "completion"
+LLM_MAX_TOKENS = 500
 MAX_HISTORY_CHARS = 80000
 TURN_OBSERVATION_PREFIX = "Observation: "
 

@@ -40,6 +40,13 @@ from stateact.results import RunLogger  # noqa: E402
 AGENTS = ("react", "agentbench", "stateact", "stateact-json")
 
 
+def benchmark_agent_module(benchmark):
+    """The benchmark's prompt/agent configuration module."""
+    import importlib
+
+    return importlib.import_module(f"benchmarks.{benchmark}_runs.agent")
+
+
 def make_agent(name, llm, examples, prompt_order, keep_n_context,
                system_prompt="", format_instructions=None,
                history_format="labelled", stop=None,
@@ -324,9 +331,11 @@ def main(argv=None):
             REPO_ROOT / "benchmarks" / f"{args.benchmark}_runs" / "results"
         )
 
+    agent_config = benchmark_agent_module(args.benchmark)
     llm = LLM(
         args.model, url=args.url, api_key_env=args.api_key_env,
-        max_tokens=2000,
+        mode=agent_config.LLM_MODE,
+        max_tokens=agent_config.LLM_MAX_TOKENS,
     )
     runners = {
         "alfworld": run_alfworld,

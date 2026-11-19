@@ -158,3 +158,15 @@ def test_textcraft_assistant_prefix_matches_the_demonstrations():
     assert "> goal: g" in prompt
     assert ">goal:" not in prompt
     assert "\n\n> goal: g" in prompt
+
+
+def test_benchmark_llm_modes_match_the_paper_runners():
+    from benchmarks.alfworld_runs import agent as alfworld_agent
+    from benchmarks.textcraft_runs import agent as textcraft_agent
+    from benchmarks.webshop_runs import agent as webshop_agent
+
+    assert alfworld_agent.LLM_MODE == "chat"
+    assert textcraft_agent.LLM_MODE == "completion"
+    assert textcraft_agent.LLM_MAX_TOKENS == 150
+    assert webshop_agent.LLM_MODE == "completion"
+    assert webshop_agent.LLM_MAX_TOKENS == 500

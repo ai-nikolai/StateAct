@@ -41,7 +41,7 @@ VARS="BENCHMARK=${BENCHMARK},REPO_ROOT=${REPO_ROOT}"
 for name in MODEL AGENTS NUM_ENVS MAX_STEPS KEEP_N_CONTEXT SEED SPLIT \
             SMOKE RESULTS_FOLDER CONDA_ENV WEBSHOP_SIMG \
             SCIENCEWORLD_VARIATIONS MAX_MODEL_LEN DUMP_HISTORY \
-            STATE_TRACKING; do
+            STATE_TRACKING TRIAL_PREFIX; do
     value="${!name:-}"
     if [ -n "${value}" ]; then
         VARS="${VARS},${name}=${value}"

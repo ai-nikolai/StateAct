@@ -11,6 +11,8 @@ KEYS = ["goal", "thought", "action"]
 STATEFUL_KEYS = ["goal", "location", "inventory", "thought", "action"]
 HISTORY_FORMAT = "labelled"
 STOP = None
+LLM_MODE = "chat"
+LLM_MAX_TOKENS = 2000
 MAX_HISTORY_CHARS = 80000
 TURN_OBSERVATION_PREFIX = ""
 

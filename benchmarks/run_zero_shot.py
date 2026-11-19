@@ -246,9 +246,11 @@ def main(argv=None):
             / "zero_shot"
         )
 
+    config = agent_module(args.benchmark)
     llm = LLM(
         args.model, url=args.url, api_key_env=args.api_key_env,
-        max_tokens=2000,
+        mode=config.LLM_MODE,
+        max_tokens=config.LLM_MAX_TOKENS,
     )
     preamble = get_preamble(args.benchmark)
 
