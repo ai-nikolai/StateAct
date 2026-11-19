@@ -202,10 +202,16 @@ class BaseAgent:
             parts.append(self.format_instructions)
 
         if self.history_format == "turns":
+            seen_observation = False
             for entry in self._visible_history(current_step_start):
-                parts.append(
-                    f"{self.turn_start}\n{entry['content']}\n{self.turn_end}"
-                )
+                content = entry["content"]
+                if entry["role"] == "user":
+                    # The paper's WebShop prompt shows every observation after
+                    # the initial page as "Observation: ...".
+                    if seen_observation:
+                        content = "Observation: " + content
+                    seen_observation = True
+                parts.append(f"{self.turn_start}\n{content}\n{self.turn_end}")
             parts.append(self.turn_start)
             return "\n".join(parts)
 

@@ -489,3 +489,18 @@ def test_zero_shot_discovery_applies_action_transform():
     )
 
     assert env.actions == ["put pan 1 in/on countertop 2"]
+
+
+def test_turns_format_prefixes_observations_after_the_first():
+    llm = FakeLLM(["Action: search[q]", "Action: click[Buy Now]"])
+    agent = agents.ReActAgent(
+        llm=llm, system_prompt="PROMPT", format_instructions="",
+        history_format="turns", stop=["</turn>"],
+    )
+
+    agent.run_step("init page")
+    agent.run_step("search results")
+
+    prompt = llm.prompts[1]
+    assert "<turn>\ninit page\n</turn>" in prompt
+    assert "<turn>\nObservation: search results\n</turn>" in prompt
