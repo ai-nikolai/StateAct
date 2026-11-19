@@ -91,6 +91,7 @@ def test_benchmark_agent_configuration_matches_the_paper_runners():
     assert stateact.trailing_prompt == ""
     assert stateact.max_turns == 1
     assert stateact.fallback_to_raw is True
+    assert stateact.max_history_chars == alfworld_agent.MAX_HISTORY_CHARS
 
     react = make_agent("react", FakeLLM(), "", ["thought", "action"], -1)
     alfworld_agent.configure(react, "react")

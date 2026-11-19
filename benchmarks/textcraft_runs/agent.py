@@ -11,6 +11,7 @@ KEYS = ["goal", "thought", "action"]
 STATEFUL_KEYS = ["goal", "inventory", "thought", "action"]
 HISTORY_FORMAT = "raw"
 STOP = None
+MAX_HISTORY_CHARS = 40000
 TURN_OBSERVATION_PREFIX = ""
 
 
@@ -29,6 +30,7 @@ def system_prompt(agent_name):
 
 
 def configure(agent, agent_name):
+    agent.max_history_chars = MAX_HISTORY_CHARS
     if agent_name in ("stateact", "stateact-json"):
         agent.max_turns = 1
         agent.fallback_to_raw = True

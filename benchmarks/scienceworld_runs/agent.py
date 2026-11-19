@@ -11,6 +11,7 @@ KEYS = ["goal", "thought", "action"]
 STATEFUL_KEYS = ["goal", "location", "inventory", "thought", "action"]
 HISTORY_FORMAT = "labelled"
 STOP = None
+MAX_HISTORY_CHARS = 40000
 TURN_OBSERVATION_PREFIX = ""
 
 
@@ -34,6 +35,7 @@ def system_prompt(agent_name, state_tracking=False):
 
 
 def configure(agent, agent_name):
+    agent.max_history_chars = MAX_HISTORY_CHARS
     return agent
 
 

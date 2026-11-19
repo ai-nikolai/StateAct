@@ -11,6 +11,7 @@ KEYS = [
 STATEFUL_KEYS = None
 HISTORY_FORMAT = "raw"
 STOP = None
+MAX_HISTORY_CHARS = 32000
 TURN_OBSERVATION_PREFIX = ""
 
 PROMPT_IDS = [1, 0]
@@ -47,6 +48,7 @@ def build_prompt(env_type, agent_name="stateact"):
 
 
 def configure(agent, agent_name):
+    agent.max_history_chars = MAX_HISTORY_CHARS
     """Apply the paper runner's prompt/parsing behaviour."""
     agent.trailing_prompt = ""
     agent.fallback_to_raw = True

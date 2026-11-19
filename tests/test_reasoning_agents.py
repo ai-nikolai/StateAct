@@ -505,3 +505,32 @@ def test_turns_format_prefixes_observations_after_the_first():
     prompt = llm.prompts[1]
     assert "<turn>\ninit page\n</turn>" in prompt
     assert "<turn>\nObservation: search results\n</turn>" in prompt
+
+
+def test_history_character_budget_drops_oldest_pairs():
+    llm = FakeLLM(["action: a1", "action: a2", "action: a3"])
+    agent = agents.StateActAgent(
+        llm=llm, system_prompt="P", format_instructions="",
+        history_format="raw", max_history_chars=120,
+    )
+
+    agent.run_step("x" * 80)
+    agent.run_step("y" * 80)
+    agent.run_step("z" * 80)
+
+    prompt = llm.prompts[-1]
+    assert "z" * 80 in prompt
+    assert "y" * 80 not in prompt
+    assert "x" * 80 not in prompt
+
+
+def test_history_budget_always_keeps_the_current_step():
+    llm = FakeLLM(["action: a1"])
+    agent = agents.StateActAgent(
+        llm=llm, system_prompt="P", format_instructions="",
+        history_format="raw", max_history_chars=10,
+    )
+
+    agent.run_step("current-observation")
+
+    assert "current-observation" in llm.prompts[0]

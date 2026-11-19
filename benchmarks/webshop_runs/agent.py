@@ -13,6 +13,7 @@ KEYS = [
 STATEFUL_KEYS = None
 HISTORY_FORMAT = "turns"
 STOP = ["</turn>"]
+MAX_HISTORY_CHARS = 40000
 TURN_OBSERVATION_PREFIX = "Observation: "
 
 
@@ -30,6 +31,7 @@ def system_prompt(agent_name):
 
 
 def configure(agent, agent_name):
+    agent.max_history_chars = MAX_HISTORY_CHARS
     agent.max_turns = 1
     agent.fallback_to_raw = True
     return agent

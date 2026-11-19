@@ -49,7 +49,7 @@ class BaseAgent:
                  history_format="labelled", turn_start="<turn>",
                  turn_end="</turn>", mode="few-shot", trajectories=None,
                  trailing_prompt=">", fallback_to_raw=False,
-                 turn_observation_prefix=""):
+                 turn_observation_prefix="", max_history_chars=None):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -90,6 +90,10 @@ class BaseAgent:
         # Prefix for user turns after the first in "turns" mode (the WebShop
         # prompt writes "Observation: ..."; the library default is plain).
         self.turn_observation_prefix = turn_observation_prefix
+        # Hard character budget for the interaction history (the static prompt
+        # and the current step are always kept). Prevents 16k context errors
+        # when model responses are long.
+        self.max_history_chars = max_history_chars
         # When the model never produces an action, the original benchmark
         # runners sent the raw response to the environment and continued.
         self.fallback_to_raw = fallback_to_raw
@@ -186,16 +190,37 @@ class BaseAgent:
             return 0
         return user_indices[-self.keep_n_context]
 
-    def _visible_history(self, current_step_start=0):
-        if current_step_start:
+    def _limited_history(self, entries, keep_last=0):
+        """Drop the oldest interaction pairs to fit ``max_history_chars``."""
+        if not self.max_history_chars:
+            return entries
+        total = sum(len(entry["content"]) + 1 for entry in entries)
+        if total <= self.max_history_chars:
+            return entries
+        fixed = entries[len(entries) - keep_last:] if keep_last else []
+        adjustable = entries[:len(entries) - keep_last] if keep_last else list(entries)
+        while adjustable and total > self.max_history_chars:
+            drop = 2 if len(adjustable) >= 2 else 1
+            for entry in adjustable[:drop]:
+                total -= len(entry["content"]) + 1
+            adjustable = adjustable[drop:]
+        return adjustable + fixed
+
+    def _visible_history(self, current_step_start=None):
+        if current_step_start is not None:
             previous = self.history[:current_step_start]
-            return (
+            entries = (
                 previous[self._context_start(previous):]
                 + self.history[current_step_start:]
             )
-        return self.history[self._context_start(self.history):]
+            return self._limited_history(
+                entries,
+                keep_last=len(self.history) - current_step_start,
+            )
+        entries = self.history[self._context_start(self.history):]
+        return self._limited_history(entries)
 
-    def build_prompt(self, current_step_start=0):
+    def build_prompt(self, current_step_start=None):
         parts = []
         if self.system_prompt:
             parts.append(self.system_prompt)
