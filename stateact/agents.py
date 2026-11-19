@@ -50,7 +50,7 @@ class BaseAgent:
                  turn_end="</turn>", mode="few-shot", trajectories=None,
                  trailing_prompt=">", fallback_to_raw=False,
                  turn_observation_prefix="", max_history_chars=None,
-                 assistant_prefix=">"):
+                 assistant_prefix=">", history_separator="\n"):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -98,6 +98,9 @@ class BaseAgent:
         # Prefix for assistant turns in raw/labelled history (TextCraft's
         # examples write "> goal:", ALFWorld's write ">goal:").
         self.assistant_prefix = assistant_prefix
+        # Separator between history parts in raw/labelled mode. TextCraft's
+        # demonstrations use blank lines between turns.
+        self.history_separator = history_separator
         # When the model never produces an action, the original benchmark
         # runners sent the raw response to the environment and continued.
         self.fallback_to_raw = fallback_to_raw
@@ -257,7 +260,7 @@ class BaseAgent:
                 parts.append(self.assistant_prefix + entry["content"])
         if self.trailing_prompt is not None:
             parts.append(self.trailing_prompt)
-        return "\n".join(parts)
+        return self.history_separator.join(parts)
 
     # -- parsing --------------------------------------------------------
     def parse_response(self, response):

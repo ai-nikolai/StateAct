@@ -157,3 +157,4 @@ def test_textcraft_assistant_prefix_matches_the_demonstrations():
 
     assert "> goal: g" in prompt
     assert ">goal:" not in prompt
+    assert "\n\n> goal: g" in prompt

@@ -13,6 +13,7 @@ HISTORY_FORMAT = "raw"
 STOP = None
 MAX_HISTORY_CHARS = 80000
 ASSISTANT_PREFIX = "> "
+HISTORY_SEPARATOR = "\n\n"
 TURN_OBSERVATION_PREFIX = ""
 
 
@@ -33,6 +34,7 @@ def system_prompt(agent_name):
 def configure(agent, agent_name):
     agent.max_history_chars = MAX_HISTORY_CHARS
     agent.assistant_prefix = ASSISTANT_PREFIX
+    agent.history_separator = HISTORY_SEPARATOR
     if agent_name in ("stateact", "stateact-json"):
         agent.max_turns = 1
         agent.fallback_to_raw = True
