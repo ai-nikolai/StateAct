@@ -213,11 +213,9 @@ def action_transform(benchmark):
 
 
 def stop_hook(benchmark):
-    if benchmark != "textcraft":
-        return None
-    from benchmarks.run import textcraft_stop
-
-    return textcraft_stop
+    # TextCraft success is environment-scored: the model's "Task Completed!"
+    # claims fire on sub-goals and must not end the episode or count as wins.
+    return None
 
 
 def evaluate(agent_factory, env, benchmark, args, logger):

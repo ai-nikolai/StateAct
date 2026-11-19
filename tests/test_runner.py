@@ -136,3 +136,19 @@ def test_alfworld_put_action_correction():
     assert alfworld_action("take pan 1 from stoveburner 2") == (
         "take pan 1 from stoveburner 2"
     )
+
+
+def test_textcraft_success_is_environment_scored():
+    from benchmarks.run import textcraft_stop
+
+    class Agent:
+        last_step_responses = ["goal: g\naction: None\nTask Completed!"]
+
+    class Env:
+        success = False
+        reward = 0.0
+        done = False
+
+    env = Env()
+    assert textcraft_stop(Agent(), "obs", env) is False
+    assert env.success is False

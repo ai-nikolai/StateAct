@@ -22,11 +22,10 @@ python benchmarks/run.py \
 
 Few-shot prompt artefacts are in [`prompts.py`](prompts.py).
 
-Success follows the original runner: an episode also ends (and counts as
-success) when the model claims `Task Completed!`. The environment only signals
-done when the crafted item matches its goal, and some goals are reported by
-name, so the two disagree. Pass `stop_when=None` to `run_episode` for the
-strict environment-scored variant.
+Success is environment-scored: the episode counts only when the environment
+reports the goal crafted (`reward == 1`). The model's `Task Completed!` claims
+are not trusted — models emit them after sub-goals (e.g. after crafting paper),
+which previously produced episodes with reward 0 counted as wins.
 
 Cluster job:
 

@@ -243,19 +243,13 @@ def textcraft_prompt_order(agent, state_tracking=False):
 
 
 def textcraft_stop(agent, observation, env):
-    """End the episode when the agent claims completion.
+    """Deprecated: TextCraft success is environment-scored.
 
-    The original TextCraft runner counted "Task Completed!" as success; the
-    environment only signals done when the crafted item matches its goal, and
-    some goals are reported by name, so the two disagree.
+    The original runner treated "Task Completed!" as success, but models claim
+    completion after sub-goals (e.g. after crafting paper), which produced
+    episodes with reward 0 counted as wins. The runner now relies on
+    ``TextcraftEnv.success`` (crafted the goal) and ``env.done``.
     """
-    text = " ".join(getattr(agent, "last_step_responses", [])).lower()
-    if "task completed" in text:
-        env.success = True
-        return True
-    if "task failed" in text:
-        env.success = False
-        return True
     return False
 
 
@@ -286,7 +280,6 @@ def run_textcraft(args, llm):
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
-            stop_when=textcraft_stop,
         )
         warn_on_error(env_idx, record)
         dump_episode(args, "textcraft", env_idx, agent, record)
