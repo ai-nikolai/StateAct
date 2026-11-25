@@ -23,8 +23,13 @@ The model URL must be an OpenAI-compatible server (local vLLM or remote).
 
 Each benchmark owns its prompt/history/parsing quirks in
 `<bench>_runs/agent.py` (output keys, history format, stop tokens, action
-correction, single-call fallback), so `run.py` and `run_zero_shot.py` stay
-generic.
+correction, single-call fallback, **LLM interface**), so `run.py` and
+`run_zero_shot.py` stay generic.
+
+The LLM interface matters: ALFWorld and ScienceWorld use chat completions,
+while WebShop and TextCraft use **raw completions** (`/v1/completions`,
+`max_tokens` 500 / 150), matching the original scripts. Sending a chat prompt
+to the completion benchmarks changes the scores substantially.
 
 Zero-shot discovery experiments (ScienceWorld: zero-shot vs simple vs
 bootstrap, ReAct and StateAct) run through
