@@ -335,25 +335,33 @@ def run_scienceworld(args, llm):
         split=f"{split},variations={variations}",
         num_envs=len(tasks) * variations,
     )
+    state_tracking = wants_state(args)
+    trials = reflexion_trials(args)
+    base_prompt, prompt_order, format_instructions = (
+        scienceworld_agent.system_prompt(
+            args.agent, state_tracking=state_tracking,
+        )
+    )
+
+    def build_agent(observation):
+        candidate = make_agent(
+            args.agent, llm, "", prompt_order, args.keep_n_context,
+            system_prompt=base_prompt,
+            format_instructions=format_instructions,
+        )
+        return prepare_agent(candidate, llm, args)
+
     episode_index = 0
     for task in tasks:
         for variation in range(variations):
-            observation = env.reset(task_name=task, variation=variation)
-            observation = env.describe(observation)
-            base_prompt, prompt_order, format_instructions = (
-                scienceworld_agent.system_prompt(
-                    args.agent, state_tracking=wants_state(args),
+            def reset(task=task, variation=variation):
+                observation = env.reset(
+                    task_name=task, variation=variation
                 )
-            )
-            agent = make_agent(
-                args.agent, llm, "", prompt_order, args.keep_n_context,
-                system_prompt=base_prompt,
-                format_instructions=format_instructions,
-            )
-            agent = prepare_agent(agent, llm, args)
-            record = run_episode(
-                agent, env, max_steps=args.max_steps,
-                observation=observation, reset=False, verbose=args.verbose,
+                return env.describe(observation)
+
+            agent, record, observation, _reflections = run_with_reflexion(
+                build_agent, env, reset, args.max_steps, trials, args,
             )
             warn_on_error(episode_index, record)
             dump_episode(args, "scienceworld", episode_index, agent, record)
