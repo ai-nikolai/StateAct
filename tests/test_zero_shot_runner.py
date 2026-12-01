@@ -57,9 +57,13 @@ class FakeTextCraftEnv:
 class FakeLogger:
     def __init__(self):
         self.rows = []
+        self.traces = []
 
     def log_episode(self, **kwargs):
         self.rows.append(kwargs)
+
+    def log_trace(self, agent, record, task="", metadata=None):
+        self.traces.append({"task": task, "record": record})
 
 
 def test_make_agent_uses_benchmark_configuration():

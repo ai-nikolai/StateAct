@@ -50,7 +50,8 @@ class BaseAgent:
                  turn_end="</turn>", mode="few-shot", trajectories=None,
                  trailing_prompt=">", fallback_to_raw=False,
                  turn_observation_prefix="", max_history_chars=None,
-                 assistant_prefix=">", history_separator="\n"):
+                 assistant_prefix=">", history_separator="\n",
+                 memory="", retriever=None, retrieval_k=3):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -101,6 +102,12 @@ class BaseAgent:
         # Separator between history parts in raw/labelled mode. TextCraft's
         # demonstrations use blank lines between turns.
         self.history_separator = history_separator
+        # Optional static memory (e.g. Reflexion reflections) and an in-context
+        # retriever (RAG) that is queried with the current observation.
+        self.memory = memory
+        self.retriever = retriever
+        self.retrieval_k = retrieval_k
+        self.last_retrieved = []
         # When the model never produces an action, the original benchmark
         # runners sent the raw response to the environment and continued.
         self.fallback_to_raw = fallback_to_raw
@@ -163,6 +170,33 @@ class BaseAgent:
             return trajectories.decode() if isinstance(trajectories, bytes) else trajectories
         rendered = [self.format_trajectory(item) for item in trajectories]
         return "\n\n".join(block for block in rendered if block)
+
+    def set_memory(self, memory):
+        """Set/replace the static memory block (Reflexion reflections, ...)."""
+        self.memory = memory or ""
+        return self.memory
+
+    def _current_observation(self, current_step_start=None):
+        if not self.history:
+            return ""
+        if current_step_start is not None and current_step_start < len(self.history):
+            entry = self.history[current_step_start]
+            return entry["content"] if entry["role"] == "user" else ""
+        entry = self.history[-1]
+        return entry["content"] if entry["role"] == "user" else ""
+
+    def _retrieval_text(self, current_step_start=None):
+        if self.retriever is None:
+            return ""
+        query = self._current_observation(current_step_start)
+        try:
+            hits = self.retriever.nearest(query, k=self.retrieval_k)
+        except Exception:  # noqa: BLE001 - retrieval must never break a run
+            return ""
+        self.last_retrieved = list(hits)
+        if not hits:
+            return ""
+        return self.format_trajectories(hits)
 
     def _examples_text(self):
         if self.zero_shot:
@@ -234,6 +268,11 @@ class BaseAgent:
         examples = self._examples_text()
         if examples:
             parts.append("Examples:\n" + examples)
+        retrieved = self._retrieval_text(current_step_start)
+        if retrieved:
+            parts.append("Relevant past experiences:\n" + retrieved)
+        if self.memory:
+            parts.append("Memory / reflections:\n" + self.memory)
         if self.format_instructions:
             parts.append(self.format_instructions)
 
@@ -458,10 +497,12 @@ class StateActAgent(BaseAgent):
 
 
 class ReflexionAgent:
-    """Reflexion wrapper around any base agent.
+    """Reflexion wrapper: verbal reflections across attempts (Shinn et al.).
 
-    After an unsuccessful episode, :func:`reflect` asks the model for a short
-    reflection; subsequent observations include those reflections.
+    After a failed episode the wrapper asks the model for a short reflection,
+    keeps the last ``max_reflections`` of them, and exposes them to the base
+    agent as a static memory block (so the main prompt and trajectories always
+    keep the original demonstrations).
     """
 
     def __init__(self, base_agent, llm=None, max_reflections=5):
@@ -469,77 +510,152 @@ class ReflexionAgent:
         self.llm = llm or getattr(base_agent, "llm", None)
         self.max_reflections = max_reflections
         self.reflections = []
+        self._sync_memory()
+
+    # -- plumbing -------------------------------------------------------
+    def _root(self):
+        return getattr(self.base_agent, "base_agent", self.base_agent)
+
+    def _sync_memory(self):
+        root = self._root()
+        if hasattr(root, "set_memory"):
+            root.set_memory(
+                "\n".join(f"- {item}" for item in self.reflections)
+            )
 
     def reset(self, preserve_memory=False):
         self.base_agent.reset()
         if not preserve_memory:
             self.reflections = []
+        self._sync_memory()
 
     def run_step(self, observation):
-        if self.reflections:
-            observation = (
-                observation
-                + "\n\nReflections from previous attempts:\n"
-                + "\n".join(f"- {item}" for item in self.reflections)
-            )
         return self.base_agent.run_step(observation)
 
-    def reflect(self, observation, action, reward=0.0, done=True, info=None):
+    # -- reflection -----------------------------------------------------
+    @staticmethod
+    def _trajectory_summary(trajectory):
+        task = trajectory.get("task", "") if isinstance(trajectory, dict) else getattr(trajectory, "task", "")
+        steps = trajectory.get("steps", []) if isinstance(trajectory, dict) else getattr(trajectory, "steps", [])
+        success = trajectory.get("success", False) if isinstance(trajectory, dict) else getattr(trajectory, "success", False)
+        lines = [f"Task: {task}", "Attempt:"]
+        for index, step in enumerate(steps or [], start=1):
+            if not isinstance(step, dict):
+                continue
+            observation = str(step.get("observation", "")).strip().replace("\n", " ")
+            action = step.get("action", "")
+            lines.append(f"{index}. observation: {observation[:300]}")
+            lines.append(f"   action: {action}")
+        lines.append(f"Outcome: {'success' if success else 'failure'}")
+        return "\n".join(lines)
+
+    def reflect(self, observation="", action="", reward=0.0, done=True,
+                info=None, trajectory=None, task=""):
         if self.llm is None:
             return None
+        if trajectory is not None:
+            context = self._trajectory_summary(trajectory)
+        else:
+            context = (
+                f"Task: {task}\nLast observation:\n{observation}\n"
+                f"Action taken: {action}\nReward: {reward}"
+            )
         prompt = (
-            "You are reflecting on a failed agent episode.\n"
-            f"Last observation:\n{observation}\n"
-            f"Action taken: {action}\n"
-            f"Reward: {reward}\n"
-            "Write one short reflection about what went wrong and what to do "
-            "differently next time."
+            "You are reflecting on a failed agent attempt in a text-based "
+            "environment.\n\n"
+            f"{context}\n\n"
+            "Write one short, concrete reflection: what went wrong and what to "
+            "do differently next time. Reply with only the reflection."
         )
-        reflection = self.llm(prompt)
-        self.reflections.append(reflection.strip())
-        self.reflections = self.reflections[-self.max_reflections:]
+        reflection = str(self.llm(prompt)).strip()
+        if reflection:
+            self.reflections.append(reflection)
+            self.reflections = self.reflections[-self.max_reflections:]
+            self._sync_memory()
         return reflection
 
+    def reflect_trajectory(self, trajectory):
+        return self.reflect(trajectory=trajectory)
+
     def finish_episode(self, observation="", action="", reward=0.0, done=True,
-                       info=None, success=None):
+                       info=None, success=None, trajectory=None):
         if success is None:
             success = reward >= 1.0
-        if not success:
-            return self.reflect(observation, action, reward, done, info)
-        return None
+        if success:
+            return None
+        return self.reflect(
+            observation, action, reward, done, info, trajectory=trajectory
+        )
 
 
 class AdaptAgent:
-    """Lightweight ADaPT-style wrapper.
+    """ADaPT-style wrapper: decompose when the agent stalls (Prasad et al.).
 
-    The base agent is tried first. If it produces no action, the model is
-    asked for a short decomposition and the base agent is retried with that
-    plan appended to the observation.
+    The base agent is tried first. When the previous observation signals a
+    failed action (``Nothing happens``, ``Could not ...``, ``Invalid action``,
+    ...), the model is asked for a short decomposition and the base agent is
+    retried with the plan appended. Depth increases on repeated stalls and is
+    reset once the agent makes progress.
     """
 
-    def __init__(self, base_agent, llm=None, max_depth=2):
+    FAILURE_MARKERS = (
+        "nothing happens",
+        "could not execute",
+        "could not find",
+        "could not ",
+        "invalid action",
+        "no known action matches",
+        "ambiguous request",
+        "is not open",
+        "not recognized",
+    )
+
+    def __init__(self, base_agent, llm=None, max_depth=2, max_subtasks=6):
         self.base_agent = base_agent
         self.llm = llm or getattr(base_agent, "llm", None)
         self.max_depth = max_depth
+        self.max_subtasks = max_subtasks
+        self.depth = 0
+        self.plan = ""
 
     def reset(self):
         self.base_agent.reset()
+        self.depth = 0
+        self.plan = ""
+
+    def _currently_stalled(self, observation):
+        text = str(observation or "").lower()
+        return any(marker in text for marker in self.FAILURE_MARKERS)
+
+    def _decompose(self, observation):
+        prompt = (
+            "The agent is stuck on a task in a text-based environment. "
+            "Decompose the remaining task into a short ordered list of concrete "
+            f"subtasks (at most {self.max_subtasks}).\n\n"
+            f"Current observation:\n{observation}\n\n"
+            "Reply with a numbered list of subtasks only."
+        )
+        return str(self.llm(prompt)).strip()
 
     def run_step(self, observation):
-        context = observation
-        last_error = None
-        for depth in range(self.max_depth + 1):
-            try:
-                return self.base_agent.run_step(context)
-            except RuntimeError as exc:
-                last_error = exc
-                if self.llm is None or depth == self.max_depth:
-                    break
-                plan = self.llm(
-                    "Break the task into a short ordered list of subtasks. "
-                    f"Observation:\n{observation}"
-                )
-                context = (
-                    f"{observation}\n\nSuggested plan (depth {depth + 1}):\n{plan}"
-                )
-        raise RuntimeError(f"ADaPT failed after {self.max_depth} retries: {last_error}")
+        stalled = self._currently_stalled(observation)
+        if stalled and self.llm is not None and self.depth < self.max_depth:
+            self.depth += 1
+            self.plan = self._decompose(observation)
+            observation = (
+                f"{observation}\n\nSuggested plan (depth {self.depth}):\n"
+                f"{self.plan}"
+            )
+        elif not stalled:
+            self.depth = 0
+        try:
+            return self.base_agent.run_step(observation)
+        except RuntimeError:
+            if self.llm is None or self.depth >= self.max_depth:
+                raise
+            self.depth += 1
+            self.plan = self._decompose(observation)
+            return self.base_agent.run_step(
+                f"{observation}\n\nSuggested plan (depth {self.depth}):\n"
+                f"{self.plan}"
+            )

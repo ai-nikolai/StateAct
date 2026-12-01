@@ -44,7 +44,7 @@ from benchmarks.scienceworld_runs import splits as scienceworld_splits  # noqa: 
 
 BENCHMARKS = ("alfworld", "webshop", "textcraft", "scienceworld")
 AGENTS = ("react", "stateact")
-VARIANTS = ("zero-shot", "simple", "bootstrap")
+VARIANTS = ("zero-shot", "simple", "bootstrap", "reflexion", "adapt", "rag")
 
 DEFAULTS = {
     "alfworld": {"max_steps": 50, "eval_envs": 134, "keep_n_context": 15},
@@ -189,6 +189,8 @@ def evaluate(agent_factory, env, benchmark, args, logger):
         )
         if benchmark == "scienceworld":
             details["score"] = env.score
+        logger.log_trace(agent, record, task=observation,
+                         metadata={"env_type": env_type})
         logger.log_episode(
             env_idx=index,
             env_type=env_type,
@@ -212,6 +214,7 @@ def build_parser():
     parser.add_argument("--attempts", type=int, default=18)
     parser.add_argument("--train-envs", type=int, default=6)
     parser.add_argument("--discovery-variations", type=int, default=3)
+    parser.add_argument("--adapt-depth", type=int, default=2)
     parser.add_argument("--variations", type=int, default=5)
     parser.add_argument("--eval-envs", type=int, default=None)
     parser.add_argument("--max-steps", type=int, default=None)
@@ -273,6 +276,7 @@ def main(argv=None):
             strategy=args.variant,
             max_steps=args.max_steps,
             extract_state=True if args.state_tracking else "auto",
+            adapt_depth=args.adapt_depth,
             action_transform=agent_module(
                 args.benchmark
             ).action_transform,
@@ -306,14 +310,26 @@ def main(argv=None):
         num_envs=evaluation_size(args.benchmark, args),
     )
 
+    retrieval_store = None
+    if args.variant == "rag" and successful:
+        from stateact.retrieval import ExperienceStore
+
+        retrieval_store = ExperienceStore(successful)
+
     def agent_factory():
-        return make_agent(
+        agent = make_agent(
             args.benchmark, args.agent, llm, preamble,
             trajectories=successful or None,
             zero_shot=not successful,
             state_tracking=args.state_tracking,
             keep_n_context=args.keep_n_context,
         )
+        if retrieval_store is not None:
+            base = agent
+            while hasattr(base, "base_agent") and base.base_agent is not None:
+                base = base.base_agent
+            base.retriever = retrieval_store
+        return agent
 
     evaluate(agent_factory, eval_env, args.benchmark, args, logger)
     result = logger.finish(

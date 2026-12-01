@@ -12,6 +12,7 @@ local vLLM server).
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -72,6 +73,23 @@ def make_agent(name, llm, examples, prompt_order, keep_n_context,
     raise ValueError(f"Unknown agent: {name}")
 
 
+def prepare_agent(agent, llm, args):
+    """Wrap with ADaPT and/or attach a retrieval memory when requested."""
+    from stateact.agents import AdaptAgent
+
+    if getattr(args, "adapt", False):
+        agent = AdaptAgent(
+            agent, llm=llm, max_depth=getattr(args, "adapt_depth", 2)
+        )
+    store = getattr(args, "_retrieval_store", None)
+    if store is not None:
+        base = agent
+        while hasattr(base, "base_agent") and base.base_agent is not None:
+            base = base.base_agent
+        base.retriever = store
+    return agent
+
+
 def warn_on_error(index, record):
     """Print episode failures; the loop keeps going."""
     if record.get("error"):
@@ -120,6 +138,7 @@ def run_alfworld(args, llm):
 
     for offset in range(args.num_envs):
         observation = env.reset()
+        task = observation
         env_type = env.info.get("env_type", "put")
         full_prompt = alfworld_agent.build_prompt(
             env_type, args.agent,
@@ -131,6 +150,7 @@ def run_alfworld(args, llm):
             history_format=alfworld_agent.HISTORY_FORMAT,
         )
         alfworld_agent.configure(agent, args.agent)
+        agent = prepare_agent(agent, llm, args)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
@@ -138,6 +158,8 @@ def run_alfworld(args, llm):
         )
         warn_on_error(args.start + offset, record)
         dump_episode(args, "alfworld", args.start + offset, agent, record)
+        logger.log_trace(agent, record, task=task,
+                         metadata={"env_type": env_type})
         logger.log_episode(
             env_idx=args.start + offset, env_type=env_type,
             success=record["success"], reward=record["reward"],
@@ -163,6 +185,7 @@ def run_webshop(args, llm):
     )
     for offset in range(args.num_envs):
         observation = env.reset()
+        task = observation
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
@@ -171,12 +194,14 @@ def run_webshop(args, llm):
             turn_observation_prefix=webshop_agent.TURN_OBSERVATION_PREFIX,
         )
         webshop_agent.configure(agent, args.agent)
+        agent = prepare_agent(agent, llm, args)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
         )
         warn_on_error(args.start + offset, record)
         dump_episode(args, "webshop", args.start + offset, agent, record)
+        logger.log_trace(agent, record, task=task)
         logger.log_episode(
             env_idx=args.start + offset,
             success=record["success"], reward=record["reward"],
@@ -202,18 +227,21 @@ def run_textcraft(args, llm):
     for offset in range(args.num_envs):
         env_idx = args.start + offset
         observation = env.reset(seed=env_idx)
+        task = env.task
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
             history_format=textcraft_agent.HISTORY_FORMAT,
         )
         textcraft_agent.configure(agent, args.agent)
+        agent = prepare_agent(agent, llm, args)
         record = run_episode(
             agent, env, max_steps=args.max_steps,
             observation=observation, reset=False, verbose=args.verbose,
         )
         warn_on_error(env_idx, record)
         dump_episode(args, "textcraft", env_idx, agent, record)
+        logger.log_trace(agent, record, task=task)
         logger.log_episode(
             env_idx=env_idx,
             success=record["success"], reward=record["reward"],
@@ -264,12 +292,15 @@ def run_scienceworld(args, llm):
                 system_prompt=base_prompt,
                 format_instructions=format_instructions,
             )
+            agent = prepare_agent(agent, llm, args)
             record = run_episode(
                 agent, env, max_steps=args.max_steps,
                 observation=observation, reset=False, verbose=args.verbose,
             )
             warn_on_error(episode_index, record)
             dump_episode(args, "scienceworld", episode_index, agent, record)
+            logger.log_trace(agent, record, task=observation,
+                             metadata={"task": task, "variation": variation})
             logger.log_episode(
                 env_idx=episode_index,
                 env_type=task,
@@ -309,6 +340,12 @@ def build_parser():
                         help="One ScienceWorld task/variation")
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
+    parser.add_argument("--adapt", action="store_true",
+                        help="Wrap the agent in ADaPT (decompose on stalls)")
+    parser.add_argument("--adapt-depth", type=int, default=2)
+    parser.add_argument("--retrieval-memory", default=None,
+                        help="Discovery JSON whose successful trajectories "
+                             "seed an in-context RAG store")
     parser.add_argument("--state-tracking", action="store_true",
                         help="StateAct tracks environment state: "
                              "goal/location/inventory on ScienceWorld or "
@@ -336,6 +373,17 @@ def main(argv=None):
         args.results_folder = str(
             REPO_ROOT / "benchmarks" / f"{args.benchmark}_runs" / "results"
         )
+
+    args._retrieval_store = None
+    if args.retrieval_memory:
+        from stateact.retrieval import ExperienceStore
+
+        with open(args.retrieval_memory) as handle:
+            memory = json.load(handle)
+        trajectories = (
+            memory.get("successful") or memory.get("trajectories") or []
+        )
+        args._retrieval_store = ExperienceStore(trajectories)
 
     agent_config = benchmark_agent_module(args.benchmark)
     llm = LLM(

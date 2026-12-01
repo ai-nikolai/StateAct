@@ -138,6 +138,7 @@ class RunLogger:
         self.directory = run_dir(trial, results_folder)
         self.summary_path = os.path.join(self.directory, "summary.csv")
         self.episodes_path = os.path.join(self.directory, "episodes.csv")
+        self.trace_path = os.path.join(self.directory, "traces.jsonl")
         self.rows = []
         self.finished = False
 
@@ -165,6 +166,16 @@ class RunLogger:
         self.rows.append(row)
         _append(self.episodes_path, EPISODE_FIELDS, row)
         return row
+
+    def log_trace(self, agent, record, task="", metadata=None):
+        """Write an SFT-ready trace for this episode (``traces.jsonl``)."""
+        from stateact.sft import TraceRecorder
+
+        recorder = TraceRecorder(self.trace_path)
+        return recorder.record(
+            agent, record, task=task, domain=self.benchmark,
+            metadata=metadata,
+        )
 
     def finish(self, score=None, success_rate=None, failure_rate=None,
                avg_reward=None, avg_steps=None, details=None, finished_at=None):

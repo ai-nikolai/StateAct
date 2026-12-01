@@ -22,6 +22,18 @@ Strategies
     added to the explorer's own examples, so later attempts are conditioned on
     what worked earlier (STaR-style bootstrapping). Requires
     ``total_attempts >= total_envs``.
+``reflexion``
+    Like bootstrap (round-robin envs), but failed attempts trigger a verbal
+    reflection (Reflexion) that is carried in the agent's memory instead of
+    being appended to the observation.
+``adapt``
+    Round-robin attempts with an ADaPT wrapper: when an observation signals a
+    failed action, the model decomposes the remaining task and the attempt is
+    retried with the plan (up to ``adapt_depth``).
+``rag``
+    Round-robin attempts with a TF-IDF experience store: every success is added
+    to the store, and the explorer retrieves the most similar past trajectories
+    for the current observation (in-context RAG).
 
 ``discover`` returns *all* trajectories (successes and failures); use
 ``result.successful`` to seed the next agent.
@@ -206,6 +218,18 @@ def _parse_json_array(text):
     return value if isinstance(value, list) else []
 
 
+def _attach_retriever(agent, store):
+    """Attach a retriever to the innermost base agent."""
+    seen = set()
+    while hasattr(agent, "base_agent") and agent.base_agent is not None:
+        if id(agent) in seen:
+            break
+        seen.add(id(agent))
+        agent = agent.base_agent
+    agent.retriever = store
+    return store
+
+
 def _needs_state_extraction(trajectory):
     return any(
         not isinstance(step.get("state"), dict) or not step["state"]
@@ -216,7 +240,7 @@ def _needs_state_extraction(trajectory):
 def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
              max_steps=50, annotate="auto", extract_state="auto",
              use_env_preamble=True, reset_env=None, action_transform=None,
-             save_path=None, verbose=False):
+             adapt_depth=2, save_path=None, verbose=False):
     """Explore ``env`` with ``agent`` and collect trajectories.
 
     Parameters
@@ -232,7 +256,8 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         over ``total_envs`` indices and reseeds the agent after each success,
         so it needs ``total_attempts >= total_envs``.
     strategy:
-        ``"simple"`` or ``"bootstrap"`` (see the module docstring).
+        ``"simple"``, ``"bootstrap"``, ``"reflexion"``, ``"adapt"`` or
+        ``"rag"`` (see the module docstring).
     max_steps:
         Step limit per attempt.
     annotate:
@@ -250,6 +275,8 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
     action_transform:
         Optional ``callable(action) -> action`` applied before ``env.step``
         (ALFWorld's put-action grammar correction).
+    adapt_depth:
+        Decomposition depth for the ``"adapt"`` strategy.
     save_path:
         Optional JSON output path.
 
@@ -260,10 +287,10 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         ``result["success_rate"]``, ``result["metadata"]``,
         ``result["attempts"]``.
     """
-    if strategy not in ("simple", "bootstrap"):
+    strategies = ("simple", "bootstrap", "reflexion", "adapt", "rag")
+    if strategy not in strategies:
         raise NotImplementedError(
-            f"Unknown zero-shot strategy {strategy!r}; "
-            "use 'simple' or 'bootstrap'."
+            f"Unknown zero-shot strategy {strategy!r}; use one of {strategies}."
         )
     total_attempts = int(total_attempts)
     total_envs = int(total_envs)
@@ -271,10 +298,23 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         raise ValueError("total_attempts must be >= 1")
     if total_envs < 1:
         raise ValueError("total_envs must be >= 1")
-    if strategy == "bootstrap" and total_attempts < total_envs:
+    if strategy != "simple" and total_attempts < total_envs:
         raise ValueError(
-            "bootstrap needs total_attempts >= total_envs"
+            f"{strategy} needs total_attempts >= total_envs"
         )
+
+    experience_store = None
+    if strategy == "adapt":
+        from stateact.agents import AdaptAgent
+
+        agent = AdaptAgent(
+            agent, llm=getattr(agent, "llm", None), max_depth=adapt_depth
+        )
+    elif strategy == "rag":
+        from stateact.retrieval import ExperienceStore
+
+        experience_store = ExperienceStore()
+        _attach_retriever(agent, experience_store)
 
     domain = (
         getattr(env, "domain", "")
@@ -295,10 +335,16 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
     try:
         for attempt in range(total_attempts):
             env_index = (
-                attempt % total_envs if strategy == "bootstrap" else attempt
+                attempt % total_envs if strategy != "simple" else attempt
             )
             if hasattr(agent, "reset"):
-                agent.reset()
+                if strategy == "reflexion":
+                    try:
+                        agent.reset(preserve_memory=True)
+                    except TypeError:
+                        agent.reset()
+                else:
+                    agent.reset()
             observation = (
                 reset_env(env, env_index, attempt) if reset_env else env.reset()
             )
@@ -378,6 +424,11 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
             )
             trajectories.append(trajectory)
 
+            if strategy == "reflexion" and not success:
+                if hasattr(agent, "reflect_trajectory"):
+                    agent.reflect_trajectory(trajectory)
+            if strategy == "rag" and success and experience_store is not None:
+                experience_store.add(trajectory)
             if (
                 strategy == "bootstrap"
                 and success
@@ -406,6 +457,7 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         "agent": type(agent).__name__,
         "total_attempts": total_attempts,
         "total_envs": total_envs,
+        "adapt_depth": adapt_depth if strategy == "adapt" else 0,
         "successes": successes,
         "failures": total_attempts - successes,
         "steps": sum(item["steps"] for item in attempts),

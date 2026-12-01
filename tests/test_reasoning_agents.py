@@ -120,13 +120,17 @@ class RecordingAgent:
         self.finish_count += 1
 
 
-def test_reflexion_adds_reflections_to_observation():
-    base = RecordingAgent([("look", "")])
-    agent = agents.ReflexionAgent(base, llm=FakeLLM(["be more careful"]))
+def test_reflexion_adds_reflections_to_memory():
+    llm = FakeLLM(["be more careful", "action: a1"])
+    base = agents.StateActAgent(llm=llm)
+    agent = agents.ReflexionAgent(base, llm=llm)
+
     agent.reflect("failed obs", "bad action", reward=0)
     agent.run_step("next obs")
-    assert "Reflections from previous attempts" in base.observations[0]
-    assert "be more careful" in base.observations[0]
+
+    prompt = llm.prompts[-1]
+    assert "Memory / reflections:" in prompt
+    assert "be more careful" in prompt
 
 
 def test_reflexion_finish_episode():

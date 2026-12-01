@@ -23,7 +23,7 @@ BENCHMARK="${1:-}"
 AGENT="${2:-}"
 VARIANT="${3:-}"
 if [ -z "${BENCHMARK}" ] || [ -z "${AGENT}" ] || [ -z "${VARIANT}" ]; then
-    echo "usage: $0 <benchmark> <react|stateact> <zero-shot|simple|bootstrap>" >&2
+    echo "usage: $0 <benchmark> <react|stateact> <zero-shot|simple|bootstrap|reflexion|adapt|rag>" >&2
     exit 2
 fi
 shift 3
@@ -37,7 +37,7 @@ case "${AGENT}" in
     *) echo "error: unknown agent '${AGENT}'" >&2; exit 2 ;;
 esac
 case "${VARIANT}" in
-    zero-shot|simple|bootstrap) ;;
+    zero-shot|simple|bootstrap|reflexion|adapt|rag) ;;
     *) echo "error: unknown variant '${VARIANT}'" >&2; exit 2 ;;
 esac
 
@@ -52,7 +52,8 @@ cd "${REPO_ROOT}"
 VARS="BENCHMARK=${BENCHMARK},AGENT=${AGENT},VARIANT=${VARIANT},REPO_ROOT=${REPO_ROOT}"
 for name in MODEL ATTEMPTS TRAIN_ENVS DISCOVERY_VARIATIONS VARIATIONS \
             EVAL_ENVS MAX_STEPS SEED RESULTS_FOLDER CONDA_ENV MAX_MODEL_LEN \
-            TRIAL_NAME WEBSHOP_SIMG TRAIN_SPLIT EVAL_SPLIT STATE_TRACKING; do
+            TRIAL_NAME WEBSHOP_SIMG TRAIN_SPLIT EVAL_SPLIT STATE_TRACKING \
+            ADAPT_DEPTH; do
     value="${!name:-}"
     if [ -n "${value}" ]; then
         VARS="${VARS},${name}=${value}"
