@@ -114,12 +114,17 @@ def run_alfworld(args, llm):
         results_folder=args.results_folder, split=args.split or "ood_test",
         num_envs=args.num_envs,
     )
-    prompt_order = alfworld_agent.prompt_order(args.agent)
+    prompt_order = alfworld_agent.prompt_order(
+        args.agent, getattr(args, "state_tracking", False)
+    )
 
     for offset in range(args.num_envs):
         observation = env.reset()
         env_type = env.info.get("env_type", "put")
-        full_prompt = alfworld_agent.build_prompt(env_type, args.agent)
+        full_prompt = alfworld_agent.build_prompt(
+            env_type, args.agent,
+            state_tracking=getattr(args, "state_tracking", False),
+        )
         agent = make_agent(
             args.agent, llm, "", prompt_order, args.keep_n_context,
             system_prompt=full_prompt, format_instructions="",
@@ -148,8 +153,9 @@ def run_webshop(args, llm):
 
     client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
     env = WebshopEnv(client)
-    full_prompt = webshop_agent.system_prompt(args.agent)
-    prompt_order = webshop_agent.prompt_order(args.agent)
+    state_tracking = getattr(args, "state_tracking", False)
+    full_prompt = webshop_agent.system_prompt(args.agent, state_tracking)
+    prompt_order = webshop_agent.prompt_order(args.agent, state_tracking)
     logger = RunLogger(
         "webshop", agent=args.agent, model=args.model, trial=args.trial_name,
         results_folder=args.results_folder, split=args.webshop_url,

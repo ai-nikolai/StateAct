@@ -170,3 +170,29 @@ def test_benchmark_llm_modes_match_the_paper_runners():
     assert textcraft_agent.LLM_MAX_TOKENS == 150
     assert webshop_agent.LLM_MODE == "completion"
     assert webshop_agent.LLM_MAX_TOKENS == 500
+
+
+def test_alfworld_generic_state_tracking_prompt():
+    from benchmarks.alfworld_runs import agent as alfworld_agent
+
+    assert alfworld_agent.prompt_order("stateact", True) == [
+        "goal", "location", "inventory", "thought", "action",
+    ]
+    prompt = alfworld_agent.build_prompt("clean", "stateact", True)
+    assert "location:" in prompt
+    assert "inventory:" in prompt
+    assert "current_location" not in prompt
+    assert "locations_visited" not in prompt
+
+
+def test_webshop_generic_state_tracking_prompt():
+    from benchmarks.webshop_runs import agent as webshop_agent
+
+    assert webshop_agent.prompt_order("stateact", True) == [
+        "goal", "location", "selection", "thought", "action",
+    ]
+    prompt = webshop_agent.system_prompt("stateact", True)
+    assert "Location:" in prompt
+    assert "Selection:" in prompt
+    assert "Current Location:" not in prompt
+    assert "Current Selection:" not in prompt

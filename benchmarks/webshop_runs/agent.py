@@ -10,7 +10,9 @@ from benchmarks.webshop_runs import prompts
 KEYS = [
     "goal", "current_location", "current_selection", "thought", "action",
 ]
-STATEFUL_KEYS = None
+# Generic state-tracking ablation: `current_location`/`current_selection`
+# renamed to `location`/`selection`.
+STATEFUL_KEYS = ["goal", "location", "selection", "thought", "action"]
 HISTORY_FORMAT = "turns"
 STOP = ["</turn>"]
 LLM_MODE = "completion"
@@ -22,14 +24,22 @@ TURN_OBSERVATION_PREFIX = "Observation: "
 def prompt_order(agent_name, state_tracking=False):
     if agent_name in ("react", "agentbench"):
         return ["thought", "action"]
+    if state_tracking:
+        return list(STATEFUL_KEYS)
     return list(KEYS)
 
 
-def system_prompt(agent_name):
+def system_prompt(agent_name, state_tracking=False):
     """The paper's full WebShop prompt (system text + one demonstration)."""
     if agent_name in ("react", "agentbench"):
         return prompts.REACT_EXAMPLES
-    return prompts.STATEACT_EXAMPLES
+    text = prompts.STATEACT_EXAMPLES
+    if state_tracking:
+        text = (
+            text.replace("Current Location:", "Location:")
+            .replace("Current Selection:", "Selection:")
+        )
+    return text
 
 
 def configure(agent, agent_name):
