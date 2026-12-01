@@ -1,0 +1,199 @@
+#!/bin/bash
+#PBS -N stateact_library_a100
+#PBS -l select=1:ncpus=4:mem=64gb:ngpus=1:gpu_type=A100
+#PBS -l walltime=12:00:00
+#PBS -q hx
+#PBS -j oe
+
+# Run ReAct + StateAct through the new stateact library.
+#
+# Submit with:
+#   bash scripts/submit_library.sh alfworld
+#   bash scripts/submit_library.sh webshop
+#   bash scripts/submit_library.sh textcraft
+#   bash scripts/submit_library.sh scienceworld -v "SMOKE=1"
+#
+# Overrides are passed as qsub -v variables, e.g.
+#   MODEL=... NUM_ENVS=20 AGENTS="react stateact" KEEP_N_CONTEXT=-1
+
+set -u
+
+# PBS copies the job file to /var/spool/pbs, so "$0" is useless here.
+# The submit helper passes REPO_ROOT explicitly; PBS_O_WORKDIR is $HOME on
+# this cluster and must not be used.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="${REPO_ROOT:-}"
+if [ -z "${REPO_ROOT}" ] && [ -f "${SCRIPT_DIR}/../../benchmarks/run.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+fi
+cd "${REPO_ROOT}" || { echo "error: cannot cd to '${REPO_ROOT}' (REPO_ROOT missing?)" >&2; exit 1; }
+if [ ! -f "${REPO_ROOT}/benchmarks/run.py" ]; then
+    echo "error: ${REPO_ROOT}/benchmarks/run.py not found (set REPO_ROOT=...)" >&2
+    exit 1
+fi
+
+BENCHMARK="${BENCHMARK:?BENCHMARK is required}"
+MODEL="${MODEL:-Qwen/Qwen2.5-14B-Instruct}"
+AGENTS="${AGENTS:-react stateact}"
+KEEP_N_CONTEXT="${KEEP_N_CONTEXT:--1}"
+SEED="${SEED:-42}"
+if [ -z "${PORT:-}" ]; then
+    # Several jobs can share a node; a fixed 8000 makes one job silently use
+    # another job's server (then fail when that job exits). Derive a port from
+    # the job id instead.
+    JOB_NUM="${PBS_JOBID:-$$}"
+    JOB_NUM="${JOB_NUM%%.*}"
+    JOB_NUM="${JOB_NUM//[^0-9]/}"
+    PORT=$(( 8000 + (JOB_NUM % 5000) ))
+fi
+SPLIT="${SPLIT:-ood_test}"
+SMOKE="${SMOKE:-0}"
+SCIENCEWORLD_VARIATIONS="${SCIENCEWORLD_VARIATIONS:-1}"
+WEBSHOP_SIMG="${WEBSHOP_SIMG:-${REPO_ROOT}/benchmarks/webshop_runs/webshop.simg}"
+
+case "${BENCHMARK}" in
+    alfworld)    CONDA_ENV="${CONDA_ENV:-env_alfworld}"; NUM_ENVS="${NUM_ENVS:-134}"; MAX_STEPS="${MAX_STEPS:-50}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    webshop)     CONDA_ENV="${CONDA_ENV:-env_webshop}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-15}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    textcraft)   CONDA_ENV="${CONDA_ENV:-env_textcraft}"; NUM_ENVS="${NUM_ENVS:-100}"; MAX_STEPS="${MAX_STEPS:-40}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    scienceworld) CONDA_ENV="${CONDA_ENV:-env_stateact}"; NUM_ENVS="${NUM_ENVS:-0}"; MAX_STEPS="${MAX_STEPS:-100}"; MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}" ;;
+    *) echo "Unknown benchmark: ${BENCHMARK}" >&2; exit 2 ;;
+esac
+
+RESULTS_FOLDER="${RESULTS_FOLDER:-${REPO_ROOT}/benchmarks/${BENCHMARK}_runs/results}"
+TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
+TRIAL_PREFIX="${TRIAL_PREFIX:-${BENCHMARK}_${TIMESTAMP}}"
+
+echo "Job:        ${PBS_JOBID:-local}"
+echo "Benchmark:  ${BENCHMARK}"
+echo "Repo:       ${REPO_ROOT}"
+echo "Model:      ${MODEL}"
+echo "Agents:     ${AGENTS}"
+echo "Env:        ${CONDA_ENV}"
+echo "Results:    ${RESULTS_FOLDER}"
+echo "Started:    $(date)"
+nvidia-smi || true
+
+if [ "${BENCHMARK}" = "scienceworld" ]; then
+    # ScienceWorld runs a JVM. Non-interactive job shells do not define
+    # `module`, so source the module function explicitly first.
+    if ! command -v java >/dev/null 2>&1; then
+        if [ -f /etc/profile.d/modules.sh ]; then
+            # shellcheck disable=SC1091
+            source /etc/profile.d/modules.sh
+        fi
+        if command -v module >/dev/null 2>&1; then
+            module load Java/11.0.20 || true
+        fi
+    fi
+    if ! command -v java >/dev/null 2>&1; then
+        echo "error: java not found; ScienceWorld needs a JVM (module load Java/11.0.20)" >&2
+        exit 1
+    fi
+    echo "Java:       $(command -v java)"
+fi
+
+# vLLM 0.6.x cannot parse PBS's GPU UUIDs.
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE_ORDINAL:-0}"
+source "${HOME}/miniconda3/etc/profile.d/conda.sh"
+conda activate "${CONDA_ENV}"
+
+PIDS=()
+cleanup() {
+    for pid in "${PIDS[@]:-}"; do
+        kill "${pid}" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+WEBSHOP_URL=""
+if [ "${BENCHMARK}" = "webshop" ]; then
+    if [ ! -f "${WEBSHOP_SIMG}" ]; then
+        echo "error: WebShop image not found: ${WEBSHOP_SIMG}" >&2
+        exit 1
+    fi
+    SOCKET_NAME="webshop_${PBS_JOBID:-$$}.sock"
+    WEBSHOP_URL="./tmp/${SOCKET_NAME}"
+    mkdir -p "${REPO_ROOT}/benchmarks/webshop_runs/tmp"
+    rm -f "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}"
+    cd "${HOME}/z_scripts"
+    singularity exec --userns --writable-tmpfs \
+        -B "${REPO_ROOT}/benchmarks/webshop_runs/tmp:/tmp" \
+        "${WEBSHOP_SIMG}" ./example_run_webshop.sh "unix:///tmp/${SOCKET_NAME}" &
+    PIDS+=($!)
+    cd "${REPO_ROOT}"
+    echo "Waiting for WebShop socket"
+    for _ in $(seq 1 60); do
+        [ -S "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}" ] && break
+        sleep 5
+    done
+    if [ ! -S "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}" ]; then
+        echo "Timed out waiting for WebShop" >&2
+        exit 1
+    fi
+fi
+
+echo "Starting vLLM server on port ${PORT}"
+VLLM_SEED_ARGS=()
+if [ "${SEED}" -ge 0 ]; then
+    VLLM_SEED_ARGS=(--seed "${SEED}")
+fi
+python3 -m vllm.entrypoints.openai.api_server \
+    --model "${MODEL}" \
+    --host 127.0.0.1 \
+    --port "${PORT}" \
+    --max-model-len "${MAX_MODEL_LEN}" \
+    --gpu-memory-utilization 0.90 \
+    "${VLLM_SEED_ARGS[@]}" &
+PIDS+=($!)
+
+echo "Waiting for vLLM"
+for _ in $(seq 1 120); do
+    if curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null; then
+        break
+    fi
+    sleep 5
+done
+curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null || {
+    echo "vLLM did not start" >&2; exit 1;
+}
+
+EXTRA_ARGS=""
+if [ -n "${DUMP_HISTORY:-}" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --dump-history ${DUMP_HISTORY}"
+fi
+if [ "${BENCHMARK}" = "webshop" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --webshop-url ${WEBSHOP_URL}"
+fi
+if [ "${BENCHMARK}" = "alfworld" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --split ${SPLIT}"
+fi
+if [ "${BENCHMARK}" = "scienceworld" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --scienceworld-variations ${SCIENCEWORLD_VARIATIONS}"
+    if [ "${SMOKE}" = "1" ]; then
+        EXTRA_ARGS="${EXTRA_ARGS} --smoke"
+    fi
+fi
+if [ "${STATE_TRACKING:-0}" = "1" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --state-tracking"
+fi
+
+AGENTS="${AGENTS//,/ }"
+STATUS=0
+for agent in ${AGENTS}; do
+    echo "=== Running ${BENCHMARK} / ${agent} ==="
+    python3 benchmarks/run.py \
+        --benchmark "${BENCHMARK}" \
+        --agent "${agent}" \
+        --model "${MODEL}" \
+        --url "http://127.0.0.1:${PORT}/v1" \
+        --keep-n-context "${KEEP_N_CONTEXT}" \
+        --num-envs "${NUM_ENVS}" \
+        --max-steps "${MAX_STEPS}" \
+        --trial-name "${TRIAL_PREFIX}_${agent}" \
+        --results-folder "${RESULTS_FOLDER}" \
+        ${EXTRA_ARGS} || STATUS=$?
+done
+
+echo "Finished:   $(date) (exit ${STATUS})"
+exit "${STATUS}"

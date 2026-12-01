@@ -1,0 +1,210 @@
+#!/bin/bash
+#PBS -N stateact_zero_shot
+#PBS -l select=1:ncpus=4:mem=64gb:ngpus=1:gpu_type=A100
+#PBS -l walltime=12:00:00
+#PBS -q hx
+#PBS -j oe
+
+# One zero-shot experiment:
+#   {alfworld,webshop,textcraft,scienceworld} x {react,stateact}
+#   x {zero-shot,simple,bootstrap}
+#
+# Submit with:
+#   bash scripts/submit_zero_shot.sh stateact bootstrap alfworld
+
+set -u
+
+REPO_ROOT="${REPO_ROOT:-}"
+if [ -z "${REPO_ROOT}" ] && [ -f "$(cd "$(dirname "$0")/../.." && pwd)/benchmarks/run_zero_shot.py" ]; then
+    REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+fi
+if [ -z "${REPO_ROOT}" ] || [ ! -f "${REPO_ROOT}/benchmarks/run_zero_shot.py" ]; then
+    echo "error: repo root not found (REPO_ROOT=${REPO_ROOT:-unset})" >&2
+    exit 1
+fi
+cd "${REPO_ROOT}" || exit 1
+
+BENCHMARK="${BENCHMARK:?BENCHMARK is required}"
+AGENT="${AGENT:?AGENT is required}"
+VARIANT="${VARIANT:?VARIANT is required}"
+MODEL="${MODEL:-Qwen/Qwen2.5-14B-Instruct}"
+ATTEMPTS="${ATTEMPTS:-18}"
+TRAIN_ENVS="${TRAIN_ENVS:-6}"
+DISCOVERY_VARIATIONS="${DISCOVERY_VARIATIONS:-3}"
+VARIATIONS="${VARIATIONS:-5}"
+SEED="${SEED:-42}"
+if [ -z "${PORT:-}" ]; then
+    # Several jobs can share a node; a fixed 8000 makes one job silently use
+    # another job's server (then fail when that job exits). Derive a port from
+    # the job id instead.
+    JOB_NUM="${PBS_JOBID:-$$}"
+    JOB_NUM="${JOB_NUM%%.*}"
+    JOB_NUM="${JOB_NUM//[^0-9]/}"
+    PORT=$(( 8000 + (JOB_NUM % 5000) ))
+fi
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-32768}"
+
+case "${BENCHMARK}" in
+    alfworld)
+        CONDA_ENV="${CONDA_ENV:-env_alfworld}"
+        MAX_STEPS="${MAX_STEPS:-50}"
+        EVAL_ENVS="${EVAL_ENVS:-134}"
+        TRAIN_SPLIT="${TRAIN_SPLIT:-train}"
+        EVAL_SPLIT="${EVAL_SPLIT:-ood_test}"
+        ;;
+    webshop)
+        CONDA_ENV="${CONDA_ENV:-env_webshop}"
+        MAX_STEPS="${MAX_STEPS:-15}"
+        EVAL_ENVS="${EVAL_ENVS:-100}"
+        TRAIN_SPLIT=""
+        EVAL_SPLIT=""
+        ;;
+    textcraft)
+        CONDA_ENV="${CONDA_ENV:-env_textcraft}"
+        MAX_STEPS="${MAX_STEPS:-40}"
+        EVAL_ENVS="${EVAL_ENVS:-100}"
+        TRAIN_SPLIT=""
+        EVAL_SPLIT=""
+        ;;
+    scienceworld)
+        CONDA_ENV="${CONDA_ENV:-env_stateact}"
+        MAX_STEPS="${MAX_STEPS:-100}"
+        EVAL_ENVS="${EVAL_ENVS:-30}"
+        TRAIN_SPLIT=""
+        EVAL_SPLIT=""
+        ;;
+    *)
+        echo "Unknown benchmark: ${BENCHMARK}" >&2
+        exit 2
+        ;;
+esac
+
+RESULTS_FOLDER="${RESULTS_FOLDER:-${REPO_ROOT}/benchmarks/${BENCHMARK}_runs/results/zero_shot}"
+TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
+STATE_TRACKING="${STATE_TRACKING:-0}"
+TRIAL_SUFFIX=""
+[ "${STATE_TRACKING}" = "1" ] && TRIAL_SUFFIX="_statetracking"
+TRIAL_NAME="${TRIAL_NAME:-${BENCHMARK}_${AGENT}_${VARIANT}${TRIAL_SUFFIX}_${TIMESTAMP}}"
+WEBSHOP_SIMG="${WEBSHOP_SIMG:-${REPO_ROOT}/benchmarks/webshop_runs/webshop.simg}"
+
+echo "Job:        ${PBS_JOBID:-local}"
+echo "Repo:       ${REPO_ROOT}"
+echo "Benchmark:  ${BENCHMARK}"
+echo "Agent:      ${AGENT}"
+echo "Variant:    ${VARIANT}"
+echo "Model:      ${MODEL}"
+echo "Attempts:   ${ATTEMPTS} over ${TRAIN_ENVS} envs"
+echo "Eval:       ${EVAL_ENVS} envs x ${VARIATIONS} variations"
+echo "Seed:       ${SEED}"
+echo "Trial:      ${TRIAL_NAME}"
+echo "Started:    $(date)"
+nvidia-smi || true
+
+if [ "${BENCHMARK}" = "scienceworld" ]; then
+    if ! command -v java >/dev/null 2>&1; then
+        if [ -f /etc/profile.d/modules.sh ]; then
+            # shellcheck disable=SC1091
+            source /etc/profile.d/modules.sh
+        fi
+        if command -v module >/dev/null 2>&1; then
+            module load Java/11.0.20 || true
+        fi
+    fi
+    if ! command -v java >/dev/null 2>&1; then
+        echo "error: java not found; ScienceWorld needs a JVM" >&2
+        exit 1
+    fi
+fi
+
+export CUDA_VISIBLE_DEVICES="${CUDA_DEVICE_ORDINAL:-0}"
+source "${HOME}/miniconda3/etc/profile.d/conda.sh"
+conda activate "${CONDA_ENV}"
+
+PIDS=()
+cleanup() {
+    for pid in "${PIDS[@]:-}"; do
+        kill "${pid}" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+}
+trap cleanup EXIT
+
+WEBSHOP_URL=""
+if [ "${BENCHMARK}" = "webshop" ]; then
+    if [ ! -f "${WEBSHOP_SIMG}" ]; then
+        echo "error: WebShop image not found: ${WEBSHOP_SIMG}" >&2
+        exit 1
+    fi
+    SOCKET_NAME="webshop_${PBS_JOBID:-$$}.sock"
+    WEBSHOP_URL="./tmp/${SOCKET_NAME}"
+    mkdir -p "${REPO_ROOT}/benchmarks/webshop_runs/tmp"
+    rm -f "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}"
+    cd "${HOME}/z_scripts"
+    singularity exec --userns --writable-tmpfs \
+        -B "${REPO_ROOT}/benchmarks/webshop_runs/tmp:/tmp" \
+        "${WEBSHOP_SIMG}" ./example_run_webshop.sh "unix:///tmp/${SOCKET_NAME}" &
+    PIDS+=($!)
+    cd "${REPO_ROOT}"
+    echo "Waiting for WebShop socket"
+    for _ in $(seq 1 60); do
+        [ -S "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}" ] && break
+        sleep 5
+    done
+    if [ ! -S "${REPO_ROOT}/benchmarks/webshop_runs/tmp/${SOCKET_NAME}" ]; then
+        echo "Timed out waiting for WebShop" >&2
+        exit 1
+    fi
+fi
+
+echo "Starting vLLM server on port ${PORT}"
+VLLM_SEED_ARGS=()
+if [ "${SEED}" -ge 0 ]; then
+    VLLM_SEED_ARGS=(--seed "${SEED}")
+fi
+python3 -m vllm.entrypoints.openai.api_server \
+    --model "${MODEL}" \
+    --host 127.0.0.1 \
+    --port "${PORT}" \
+    --max-model-len "${MAX_MODEL_LEN}" \
+    --gpu-memory-utilization 0.90 \
+    "${VLLM_SEED_ARGS[@]}" &
+PIDS+=($!)
+
+echo "Waiting for vLLM"
+for _ in $(seq 1 120); do
+    if curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null; then
+        break
+    fi
+    sleep 5
+done
+curl -sf "http://127.0.0.1:${PORT}/v1/models" >/dev/null || {
+    echo "vLLM did not start" >&2
+    exit 1
+}
+
+RUN_ARGS=(
+    --benchmark "${BENCHMARK}"
+    --agent "${AGENT}"
+    --variant "${VARIANT}"
+    --model "${MODEL}"
+    --url "http://127.0.0.1:${PORT}/v1"
+    --attempts "${ATTEMPTS}"
+    --train-envs "${TRAIN_ENVS}"
+    --discovery-variations "${DISCOVERY_VARIATIONS}"
+    --variations "${VARIATIONS}"
+    --max-steps "${MAX_STEPS}"
+    --eval-envs "${EVAL_ENVS}"
+    --seed "${SEED}"
+    --trial-name "${TRIAL_NAME}"
+    --results-folder "${RESULTS_FOLDER}"
+)
+[ -n "${TRAIN_SPLIT}" ] && RUN_ARGS+=(--train-split "${TRAIN_SPLIT}")
+[ -n "${EVAL_SPLIT}" ] && RUN_ARGS+=(--eval-split "${EVAL_SPLIT}")
+[ -n "${WEBSHOP_URL}" ] && RUN_ARGS+=(--webshop-url "${WEBSHOP_URL}")
+[ "${STATE_TRACKING}" = "1" ] && RUN_ARGS+=(--state-tracking)
+
+python3 benchmarks/run_zero_shot.py "${RUN_ARGS[@]}"
+
+STATUS=$?
+echo "Finished:   $(date) (exit ${STATUS})"
+exit "${STATUS}"
