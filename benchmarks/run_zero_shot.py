@@ -224,6 +224,8 @@ def build_parser():
     parser.add_argument("--keep-n-context", type=int, default=None,
                         help="Interaction pairs kept in the prompt (defaults "
                              "per benchmark to stay under the context limit)")
+    parser.add_argument("--no-state-tracking", action="store_true",
+                        help="Disable StateAct's default state tracking")
     parser.add_argument("--state-tracking", action="store_true",
                         help="Annotate trajectories with a state and ask "
                              "StateAct to track goal/location/inventory")
@@ -243,6 +245,9 @@ def main(argv=None):
         args.max_steps = defaults["max_steps"]
     if args.keep_n_context is None:
         args.keep_n_context = defaults["keep_n_context"]
+    # StateAct tracks state by default; --no-state-tracking opts out.
+    if args.agent == "stateact" and not args.no_state_tracking:
+        args.state_tracking = True
     if args.results_folder is None:
         args.results_folder = str(
             REPO_ROOT / "benchmarks" / f"{args.benchmark}_runs" / "results"

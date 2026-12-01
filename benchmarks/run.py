@@ -73,6 +73,59 @@ def make_agent(name, llm, examples, prompt_order, keep_n_context,
     raise ValueError(f"Unknown agent: {name}")
 
 
+def wants_state(args):
+    """StateAct tracks state by default; ``--no-state-tracking`` opts out."""
+    if getattr(args, "no_state_tracking", False):
+        return False
+    return getattr(args, "state_tracking", False) or getattr(
+        args, "agent", ""
+    ) in ("stateact", "stateact-json")
+
+
+def reflexion_trials(args):
+    return max(1, int(getattr(args, "reflexion_trials", 1) or 1))
+
+
+def run_with_reflexion(build_agent, env, reset, max_steps, trials, args,
+                       action_transform=None):
+    """Run up to ``trials`` attempts carrying reflections between them.
+
+    The agent is rebuilt per attempt (so ALFWorld's per-task prompt stays
+    matched); reflections are injected into its memory.
+    """
+    from stateact.agents import ReflexionAgent
+
+    reflections = []
+    agent = None
+    record = None
+    observation = ""
+    for attempt in range(trials):
+        observation = reset()
+        agent = build_agent(observation)
+        if trials > 1:
+            wrapper = ReflexionAgent(
+                agent, llm=getattr(agent, "llm", None)
+            )
+            wrapper.reflections = list(reflections)
+            wrapper._sync_memory()
+            agent = wrapper
+        record = run_episode(
+            agent, env, max_steps=max_steps, observation=observation,
+            reset=False, verbose=args.verbose,
+            action_transform=action_transform,
+        )
+        if record["success"] or attempt == trials - 1:
+            break
+        agent.reflect(
+            observation=record["observation"],
+            action=record["last_action"],
+            reward=record["reward"],
+            success=False,
+        )
+        reflections = agent.reflections
+    return agent, record, observation, reflections
+
+
 def prepare_agent(agent, llm, args):
     """Wrap with ADaPT and/or attach a retrieval memory when requested."""
     from stateact.agents import AdaptAgent
@@ -132,30 +185,29 @@ def run_alfworld(args, llm):
         results_folder=args.results_folder, split=args.split or "ood_test",
         num_envs=args.num_envs,
     )
-    prompt_order = alfworld_agent.prompt_order(
-        args.agent, getattr(args, "state_tracking", False)
-    )
+    state_tracking = wants_state(args)
+    prompt_order = alfworld_agent.prompt_order(args.agent, state_tracking)
+    trials = reflexion_trials(args)
 
     for offset in range(args.num_envs):
-        observation = env.reset()
-        task = observation
-        env_type = env.info.get("env_type", "put")
-        full_prompt = alfworld_agent.build_prompt(
-            env_type, args.agent,
-            state_tracking=getattr(args, "state_tracking", False),
-        )
-        agent = make_agent(
-            args.agent, llm, "", prompt_order, args.keep_n_context,
-            system_prompt=full_prompt, format_instructions="",
-            history_format=alfworld_agent.HISTORY_FORMAT,
-        )
-        alfworld_agent.configure(agent, args.agent)
-        agent = prepare_agent(agent, llm, args)
-        record = run_episode(
-            agent, env, max_steps=args.max_steps,
-            observation=observation, reset=False, verbose=args.verbose,
+        def build_agent(observation):
+            env_type = env.info.get("env_type", "put")
+            full_prompt = alfworld_agent.build_prompt(
+                env_type, args.agent, state_tracking=state_tracking,
+            )
+            candidate = make_agent(
+                args.agent, llm, "", prompt_order, args.keep_n_context,
+                system_prompt=full_prompt, format_instructions="",
+                history_format=alfworld_agent.HISTORY_FORMAT,
+            )
+            alfworld_agent.configure(candidate, args.agent)
+            return prepare_agent(candidate, llm, args)
+
+        agent, record, task, _reflections = run_with_reflexion(
+            build_agent, env, env.reset, args.max_steps, trials, args,
             action_transform=alfworld_agent.action_transform,
         )
+        env_type = env.info.get("env_type", "put")
         warn_on_error(args.start + offset, record)
         dump_episode(args, "alfworld", args.start + offset, agent, record)
         logger.log_trace(agent, record, task=task,
@@ -175,29 +227,31 @@ def run_webshop(args, llm):
 
     client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
     env = WebshopEnv(client)
-    state_tracking = getattr(args, "state_tracking", False)
+    state_tracking = wants_state(args)
     full_prompt = webshop_agent.system_prompt(args.agent, state_tracking)
     prompt_order = webshop_agent.prompt_order(args.agent, state_tracking)
+    trials = reflexion_trials(args)
     logger = RunLogger(
         "webshop", agent=args.agent, model=args.model, trial=args.trial_name,
         results_folder=args.results_folder, split=args.webshop_url,
         num_envs=args.num_envs,
     )
     for offset in range(args.num_envs):
-        observation = env.reset()
-        task = observation
-        agent = make_agent(
-            args.agent, llm, "", prompt_order, args.keep_n_context,
-            system_prompt=full_prompt, format_instructions="",
-            history_format=webshop_agent.HISTORY_FORMAT,
-            stop=webshop_agent.STOP,
-            turn_observation_prefix=webshop_agent.TURN_OBSERVATION_PREFIX,
-        )
-        webshop_agent.configure(agent, args.agent)
-        agent = prepare_agent(agent, llm, args)
-        record = run_episode(
-            agent, env, max_steps=args.max_steps,
-            observation=observation, reset=False, verbose=args.verbose,
+        def build_agent(observation):
+            candidate = make_agent(
+                args.agent, llm, "", prompt_order, args.keep_n_context,
+                system_prompt=full_prompt, format_instructions="",
+                history_format=webshop_agent.HISTORY_FORMAT,
+                stop=webshop_agent.STOP,
+                turn_observation_prefix=(
+                    webshop_agent.TURN_OBSERVATION_PREFIX
+                ),
+            )
+            webshop_agent.configure(candidate, args.agent)
+            return prepare_agent(candidate, llm, args)
+
+        agent, record, task, _reflections = run_with_reflexion(
+            build_agent, env, env.reset, args.max_steps, trials, args,
         )
         warn_on_error(args.start + offset, record)
         dump_episode(args, "webshop", args.start + offset, agent, record)
@@ -215,10 +269,10 @@ def run_textcraft(args, llm):
     from benchmarks.textcraft_runs import agent as textcraft_agent
 
     env = TextcraftEnv()
+    state_tracking = wants_state(args)
     full_prompt = textcraft_agent.system_prompt(args.agent)
-    prompt_order = textcraft_agent.prompt_order(
-        args.agent, getattr(args, "state_tracking", False)
-    )
+    prompt_order = textcraft_agent.prompt_order(args.agent, state_tracking)
+    trials = reflexion_trials(args)
     logger = RunLogger(
         "textcraft", agent=args.agent, model=args.model, trial=args.trial_name,
         results_folder=args.results_folder, split=f"depth={args.max_depth}",
@@ -226,19 +280,24 @@ def run_textcraft(args, llm):
     )
     for offset in range(args.num_envs):
         env_idx = args.start + offset
-        observation = env.reset(seed=env_idx)
+
+        def build_agent(observation):
+            candidate = make_agent(
+                args.agent, llm, "", prompt_order, args.keep_n_context,
+                system_prompt=full_prompt, format_instructions="",
+                history_format=textcraft_agent.HISTORY_FORMAT,
+            )
+            textcraft_agent.configure(candidate, args.agent)
+            return prepare_agent(candidate, llm, args)
+
+        def reset():
+            observation = env.reset(seed=env_idx)
+            return observation
+
+        agent, record, task, _reflections = run_with_reflexion(
+            build_agent, env, reset, args.max_steps, trials, args,
+        )
         task = env.task
-        agent = make_agent(
-            args.agent, llm, "", prompt_order, args.keep_n_context,
-            system_prompt=full_prompt, format_instructions="",
-            history_format=textcraft_agent.HISTORY_FORMAT,
-        )
-        textcraft_agent.configure(agent, args.agent)
-        agent = prepare_agent(agent, llm, args)
-        record = run_episode(
-            agent, env, max_steps=args.max_steps,
-            observation=observation, reset=False, verbose=args.verbose,
-        )
         warn_on_error(env_idx, record)
         dump_episode(args, "textcraft", env_idx, agent, record)
         logger.log_trace(agent, record, task=task)
@@ -283,8 +342,7 @@ def run_scienceworld(args, llm):
             observation = env.describe(observation)
             base_prompt, prompt_order, format_instructions = (
                 scienceworld_agent.system_prompt(
-                    args.agent,
-                    state_tracking=getattr(args, "state_tracking", False),
+                    args.agent, state_tracking=wants_state(args),
                 )
             )
             agent = make_agent(
@@ -340,6 +398,10 @@ def build_parser():
                         help="One ScienceWorld task/variation")
     parser.add_argument("--trial-name", required=True)
     parser.add_argument("--results-folder", default=None)
+    parser.add_argument("--reflexion-trials", type=int, default=1,
+                        help="Attempts per environment for Reflexion")
+    parser.add_argument("--no-state-tracking", action="store_true",
+                        help="Disable StateAct's default state tracking")
     parser.add_argument("--adapt", action="store_true",
                         help="Wrap the agent in ADaPT (decompose on stalls)")
     parser.add_argument("--adapt-depth", type=int, default=2)
