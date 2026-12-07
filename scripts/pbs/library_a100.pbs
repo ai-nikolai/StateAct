@@ -177,6 +177,15 @@ fi
 if [ "${STATE_TRACKING:-0}" = "1" ]; then
     EXTRA_ARGS="${EXTRA_ARGS} --state-tracking"
 fi
+if [ "${ADAPT:-0}" = "1" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --adapt --adapt-depth ${ADAPT_DEPTH:-2}"
+fi
+if [ -n "${RETRIEVAL_MEMORY:-}" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --retrieval-memory ${RETRIEVAL_MEMORY}"
+fi
+if [ -n "${REFLEXION_TRIALS:-}" ]; then
+    EXTRA_ARGS="${EXTRA_ARGS} --reflexion-trials ${REFLEXION_TRIALS}"
+fi
 
 AGENTS="${AGENTS//,/ }"
 STATUS=0

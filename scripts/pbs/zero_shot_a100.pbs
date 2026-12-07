@@ -195,6 +195,7 @@ RUN_ARGS=(
     --max-steps "${MAX_STEPS}"
     --eval-envs "${EVAL_ENVS}"
     --seed "${SEED}"
+    --adapt-depth "${ADAPT_DEPTH:-2}"
     --trial-name "${TRIAL_NAME}"
     --results-folder "${RESULTS_FOLDER}"
 )

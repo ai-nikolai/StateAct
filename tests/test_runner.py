@@ -196,3 +196,15 @@ def test_webshop_generic_state_tracking_prompt():
     assert "Selection:" in prompt
     assert "Current Location:" not in prompt
     assert "Current Selection:" not in prompt
+
+
+def test_pbs_jobs_forward_feature_flags():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    library = (root / "scripts" / "pbs" / "library_a100.pbs").read_text()
+    for flag in ("--adapt", "--reflexion-trials", "--retrieval-memory",
+                 "--state-tracking"):
+        assert flag in library, flag
+    zero_shot = (root / "scripts" / "pbs" / "zero_shot_a100.pbs").read_text()
+    assert "--adapt-depth" in zero_shot
