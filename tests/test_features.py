@@ -209,6 +209,31 @@ def test_adapt_agent_plans_after_stall():
 
     assert action == "open fridge"
     assert "Suggested plan" in llm.prompts[-1]
+    # The plan is static memory; it must not be appended to the observation
+    # (that made ReAct agents answer in prose instead of acting).
+    assert "Nothing happens.\n\nSuggested plan" not in llm.prompts[-1]
+    assert base.memory == ""
+
+
+def test_run_with_reflexion_reflects_once_per_failed_attempt():
+    from benchmarks.run import run_with_reflexion
+
+    llm = FakeLLM([
+        "action: wait", "action: wait", "reflection A",
+        "action: wait", "action: wait", "reflection B",
+    ])
+    env = FakeEnv(solve=False)
+    args = SimpleNamespace(verbose=False)
+
+    agent, record, _observation, reflections = run_with_reflexion(
+        lambda observation: agents.StateActAgent(llm=llm),
+        env, env.reset, max_steps=5, trials=2, args=args,
+    )
+
+    assert record["success"] is False
+    assert reflections == ["reflection A", "reflection B"]
+    assert len(agent.reflections) == 2          # not duplicated by the runner
+    assert any("Task: task observation" in prompt for prompt in llm.prompts)
 
 
 def test_discover_adapt_wraps_the_agent():

@@ -107,6 +107,9 @@ def run_with_reflexion(build_agent, env, reset, max_steps, trials, args,
                 agent, llm=getattr(agent, "llm", None)
             )
             wrapper.reflections = list(reflections)
+            # The first observation carries the task description; keep it for
+            # the reflection prompt instead of reflecting on the last one only.
+            wrapper.task = str(observation)
             wrapper._sync_memory()
             agent = wrapper
         record = run_episode(
@@ -114,15 +117,12 @@ def run_with_reflexion(build_agent, env, reset, max_steps, trials, args,
             reset=False, verbose=args.verbose,
             action_transform=action_transform,
         )
+        # ``run_episode`` calls ``finish_episode`` on the wrapper, which already
+        # writes a reflection for a failed attempt. Reflecting again here would
+        # duplicate entries (and previously crashed on the ``success`` kwarg).
+        reflections = list(getattr(agent, "reflections", reflections))
         if record["success"] or attempt == trials - 1:
             break
-        agent.reflect(
-            observation=record["observation"],
-            action=record["last_action"],
-            reward=record["reward"],
-            success=False,
-        )
-        reflections = agent.reflections
     return agent, record, observation, reflections
 
 

@@ -557,7 +557,8 @@ class ReflexionAgent:
             context = self._trajectory_summary(trajectory)
         else:
             context = (
-                f"Task: {task}\nLast observation:\n{observation}\n"
+                f"Task: {task}\nLast observation:\n"
+                f"{str(observation)[:2000]}\n"
                 f"Action taken: {action}\nReward: {reward}"
             )
         prompt = (
@@ -584,7 +585,8 @@ class ReflexionAgent:
         if success:
             return None
         return self.reflect(
-            observation, action, reward, done, info, trajectory=trajectory
+            observation, action, reward, done, info, trajectory=trajectory,
+            task=str(getattr(self, "task", "") or "")[:1000],
         )
 
 
@@ -623,30 +625,72 @@ class AdaptAgent:
         self.depth = 0
         self.plan = ""
 
+    def _root(self):
+        agent = self.base_agent
+        while hasattr(agent, "base_agent") and agent.base_agent is not None:
+            agent = agent.base_agent
+        return agent
+
+    def _task_hint(self):
+        for entry in getattr(self._root(), "history", None) or []:
+            if entry.get("role") == "user":
+                return str(entry.get("content", ""))[:1200]
+        return ""
+
     def _currently_stalled(self, observation):
         text = str(observation or "").lower()
         return any(marker in text for marker in self.FAILURE_MARKERS)
 
     def _decompose(self, observation):
         prompt = (
-            "The agent is stuck on a task in a text-based environment. "
-            "Decompose the remaining task into a short ordered list of concrete "
-            f"subtasks (at most {self.max_subtasks}).\n\n"
-            f"Current observation:\n{observation}\n\n"
+            "A text-based agent is stuck part-way through a task. Break the "
+            f"remaining work into a short ordered list of at most "
+            f"{self.max_subtasks} concrete next actions.\n\n"
+            f"Task:\n{self._task_hint()}\n\n"
+            f"Current observation:\n{str(observation)[:1200]}\n\n"
             "Reply with a numbered list of subtasks only."
         )
         return str(self.llm(prompt)).strip()
+
+    def _plan_memory(self):
+        return f"Suggested plan (depth {self.depth}):\n{self.plan}"
+
+    def _run_with_plan(self, observation):
+        """Run the base agent with the plan in its static memory.
+
+        The plan must not be appended to the observation: that changes the
+        prompt tail and makes ReAct-style agents answer in prose instead of
+        emitting an action (observed as 0/134 on ALFWorld). Static memory is
+        rendered before the interaction history, so the prompt still ends with
+        the observation.
+        """
+        root = self._root()
+        has_memory = hasattr(root, "set_memory")
+        if not has_memory:
+            # Plain custom agents have nowhere else to put the plan.
+            return self.base_agent.run_step(
+                f"{observation}\n\n{self._plan_memory()}"
+            )
+        prior = getattr(root, "memory", "") if has_memory else ""
+        if has_memory:
+            merged = (
+                f"{prior}\n{self._plan_memory()}"
+                if prior else self._plan_memory()
+            )
+            root.set_memory(merged)
+        try:
+            return self.base_agent.run_step(observation)
+        finally:
+            if has_memory:
+                root.set_memory(prior)
 
     def run_step(self, observation):
         stalled = self._currently_stalled(observation)
         if stalled and self.llm is not None and self.depth < self.max_depth:
             self.depth += 1
             self.plan = self._decompose(observation)
-            observation = (
-                f"{observation}\n\nSuggested plan (depth {self.depth}):\n"
-                f"{self.plan}"
-            )
-        elif not stalled:
+            return self._run_with_plan(observation)
+        if not stalled:
             self.depth = 0
         try:
             return self.base_agent.run_step(observation)
@@ -655,7 +699,4 @@ class AdaptAgent:
                 raise
             self.depth += 1
             self.plan = self._decompose(observation)
-            return self.base_agent.run_step(
-                f"{observation}\n\nSuggested plan (depth {self.depth}):\n"
-                f"{self.plan}"
-            )
+            return self._run_with_plan(observation)
