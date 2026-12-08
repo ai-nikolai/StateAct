@@ -236,6 +236,44 @@ def test_run_with_reflexion_reflects_once_per_failed_attempt():
     assert any("Task: task observation" in prompt for prompt in llm.prompts)
 
 
+def test_reset_attempt_requests_same_task_when_supported():
+    from benchmarks.run import _reset_attempt
+
+    calls = []
+
+    def reset(same_task=False):
+        calls.append(same_task)
+        return "obs"
+
+    assert _reset_attempt(reset, same_task=True) == "obs"
+    assert calls == [True]
+
+    def plain_reset():
+        return "plain"
+
+    assert _reset_attempt(plain_reset, same_task=True) == "plain"
+
+
+def test_webshop_env_forwards_same_task():
+    from stateact.envs import WebshopEnv
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def reset(self, same_task=False):
+            self.calls.append(same_task)
+            return "obs", {}
+
+        def step(self, action):
+            return "next", 0.0, False, {}
+
+    client = Client()
+    env = WebshopEnv(client=client)
+    env.reset(same_task=True)
+    assert client.calls == [True]
+
+
 def test_discover_adapt_wraps_the_agent():
     result = zero_shot.discover(
         agents.StateActAgent(llm=FakeLLM(["action: wait"] * 4)),

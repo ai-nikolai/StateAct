@@ -80,6 +80,32 @@ def test_skip_resets_repeatedly():
     assert env.env.reset_count == 3
 
 
+def test_reset_same_task_rebuilds_env_over_current_game():
+    instances = []
+
+    class RebuildEnv(FakeEnv):
+        def __init__(self, config, train_eval):
+            super().__init__(config, train_eval)
+            self.closed = False
+            instances.append(self)
+
+        def close(self):
+            self.closed = True
+
+    env = AlfworldAdapter(
+        config=CONFIG, env_factory=lambda env_type: RebuildEnv,
+    )
+    env.reset()
+    first_game = env.gamefile
+
+    env.reset(same_task=True)
+
+    assert len(instances) == 2
+    assert instances[0].closed
+    assert instances[1].game_files == [first_game]
+    assert env.gamefile == first_game
+
+
 def test_adapter_does_not_import_alfworld():
     # In CI alfworld is not installed at all, so importing this module and
     # constructing an adapter with a fake factory must not touch it.

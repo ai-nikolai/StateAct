@@ -86,6 +86,16 @@ def reflexion_trials(args):
     return max(1, int(getattr(args, "reflexion_trials", 1) or 1))
 
 
+def _reset_attempt(reset, same_task=False):
+    """Reset the env, asking for the same task when the env supports it."""
+    if same_task:
+        try:
+            return reset(same_task=True)
+        except TypeError:
+            pass
+    return reset()
+
+
 def run_with_reflexion(build_agent, env, reset, max_steps, trials, args,
                        action_transform=None):
     """Run up to ``trials`` attempts carrying reflections between them.
@@ -100,7 +110,7 @@ def run_with_reflexion(build_agent, env, reset, max_steps, trials, args,
     record = None
     observation = ""
     for attempt in range(trials):
-        observation = reset()
+        observation = _reset_attempt(reset, same_task=attempt > 0)
         agent = build_agent(observation)
         if trials > 1:
             wrapper = ReflexionAgent(

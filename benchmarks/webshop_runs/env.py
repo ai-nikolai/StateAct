@@ -257,10 +257,22 @@ class WebshopClient:
         self.env = webshopEnv()
         self.session_prefix = session_prefix
         self.episode = 0
+        self.current_session = None
 
-    def reset(self):
-        name = f"{self.session_prefix}_{self.episode}"
-        self.episode += 1
+    def reset(self, same_task=False):
+        """Start an episode, reusing the current session for a retry.
+
+        The server keys the goal by session id and caches it in
+        ``user_sessions``, so asking for the *same* session again returns the
+        same instruction. That gives Reflexion a same-goal retry; a plain
+        reset advances to a new session (and therefore a new random goal).
+        """
+        if same_task and self.current_session is not None:
+            name = self.current_session
+        else:
+            name = f"{self.session_prefix}_{self.episode}"
+            self.episode += 1
+            self.current_session = name
         observation, reward, done = self.env.step(name, "reset")
         return observation, {"reward": reward, "done": done}
 

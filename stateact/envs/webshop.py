@@ -28,8 +28,11 @@ class WebshopEnv(BaseEnv):
             )
         self.client = client
 
-    def reset(self):
-        result = self.client.reset()
+    def reset(self, same_task=False):
+        try:
+            result = self.client.reset(same_task=same_task)
+        except TypeError:
+            result = self.client.reset()
         if isinstance(result, tuple) and len(result) == 2:
             observation, info = result
         else:

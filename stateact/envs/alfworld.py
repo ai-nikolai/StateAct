@@ -66,19 +66,34 @@ class AlfworldAdapter:
             env_factory = get_environment
 
         env_class = env_factory(self.env_type_name)
+        self._env_class = env_class
         self.env = env_class(self.config, train_eval=split).init_env(
             batch_size=batch_size
         )
         self.env_type = ""
         self.gamefile = ""
 
-    def reset(self):
+    def reset(self, same_task=False):
         """Reset and return ``(observation_text, env_type)``.
 
         ALFWorld prepends a room-description paragraph; the old run script
         removed it, so this adapter does the same. ``env_type`` is one of
         ``put``/``clean``/``heat``/``cool``/``examine``/``puttwo``.
+
+        With ``same_task=True`` the adapter rebuilds the gym environment over
+        just the current game file, so the next episode is the same task.
+        This is what Reflexion retries need; a plain reset advances to the
+        next game in the split.
         """
+        if same_task and self.gamefile:
+            try:
+                self.env.close()
+            except Exception:  # noqa: BLE001 - a failed close must not matter
+                pass
+            fresh = self._env_class(self.config, train_eval=self.split)
+            fresh.game_files = [self.gamefile]
+            fresh.num_games = 1
+            self.env = fresh.init_env(batch_size=self.batch_size)
         observation, info = self.env.reset()
         text = observation[0]
         text = "\n".join(text.split("\n\n")[1:])
@@ -130,8 +145,11 @@ class AlfworldEnv(BaseEnv):
             **kwargs,
         )
 
-    def reset(self):
-        observation, env_type = self._env.reset()
+    def reset(self, same_task=False):
+        try:
+            observation, env_type = self._env.reset(same_task=same_task)
+        except TypeError:
+            observation, env_type = self._env.reset()
         self.reward = 0.0
         self.done = False
         self.info = {"env_type": env_type}
