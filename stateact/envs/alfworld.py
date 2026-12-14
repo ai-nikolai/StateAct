@@ -70,8 +70,29 @@ class AlfworldAdapter:
         self.env = env_class(self.config, train_eval=split).init_env(
             batch_size=batch_size
         )
+        # Keep the split's sequential env untouched so retries cannot move its
+        # cursor: ``full_env`` advances one game per plain reset, while retries
+        # use a separate single-game env.
+        self.full_env = self.env
+        self._retry_env = None
+        self._retry_game = None
         self.env_type = ""
         self.gamefile = ""
+
+    def _retry_env_for(self, gamefile):
+        if self._retry_env is not None and self._retry_game == gamefile:
+            return self._retry_env
+        if self._retry_env is not None:
+            try:
+                self._retry_env.close()
+            except Exception:  # noqa: BLE001 - a failed close must not matter
+                pass
+        fresh = self._env_class(self.config, train_eval=self.split)
+        fresh.game_files = [gamefile]
+        fresh.num_games = 1
+        self._retry_env = fresh.init_env(batch_size=self.batch_size)
+        self._retry_game = gamefile
+        return self._retry_env
 
     def reset(self, same_task=False):
         """Reset and return ``(observation_text, env_type)``.
@@ -80,20 +101,14 @@ class AlfworldAdapter:
         removed it, so this adapter does the same. ``env_type`` is one of
         ``put``/``clean``/``heat``/``cool``/``examine``/``puttwo``.
 
-        With ``same_task=True`` the adapter rebuilds the gym environment over
-        just the current game file, so the next episode is the same task.
-        This is what Reflexion retries need; a plain reset advances to the
-        next game in the split.
+        With ``same_task=True`` the next episode is the current game file
+        again, using a separate single-game env so the full split env keeps
+        its position for the following episode.
         """
         if same_task and self.gamefile:
-            try:
-                self.env.close()
-            except Exception:  # noqa: BLE001 - a failed close must not matter
-                pass
-            fresh = self._env_class(self.config, train_eval=self.split)
-            fresh.game_files = [self.gamefile]
-            fresh.num_games = 1
-            self.env = fresh.init_env(batch_size=self.batch_size)
+            self.env = self._retry_env_for(self.gamefile)
+        else:
+            self.env = self.full_env
         observation, info = self.env.reset()
         text = observation[0]
         text = "\n".join(text.split("\n\n")[1:])

@@ -80,30 +80,46 @@ def test_skip_resets_repeatedly():
     assert env.env.reset_count == 3
 
 
-def test_reset_same_task_rebuilds_env_over_current_game():
+def test_reset_same_task_replays_game_without_moving_split_cursor():
     instances = []
+    games = ["/data/game0.tw-pddl", "/data/game1.tw-pddl"]
 
-    class RebuildEnv(FakeEnv):
+    class SequentialEnv(FakeEnv):
         def __init__(self, config, train_eval):
             super().__init__(config, train_eval)
-            self.closed = False
+            self.game_files = []
+            self.pos = 0
             instances.append(self)
+
+        def init_env(self, batch_size):
+            self.batch_size = batch_size
+            return self
 
         def close(self):
             self.closed = True
 
+        def reset(self):
+            self.reset_count += 1
+            available = self.game_files or games
+            game = available[self.pos % len(available)]
+            self.pos += 1
+            return [f"desc\n\n{game}\n"], {"extra.gamefile": [game]}
+
     env = AlfworldAdapter(
-        config=CONFIG, env_factory=lambda env_type: RebuildEnv,
+        config=CONFIG, env_factory=lambda env_type: SequentialEnv,
     )
-    env.reset()
-    first_game = env.gamefile
+    _obs, _type = env.reset()
+    assert env.gamefile == games[0]
 
-    env.reset(same_task=True)
-
+    # Retry uses a separate single-game env over the same game.
+    _obs, _type = env.reset(same_task=True)
+    assert env.gamefile == games[0]
     assert len(instances) == 2
-    assert instances[0].closed
-    assert instances[1].game_files == [first_game]
-    assert env.gamefile == first_game
+    assert instances[1].game_files == [games[0]]
+
+    # The next plain reset resumes the split at the following game.
+    _obs, _type = env.reset()
+    assert env.gamefile == games[1]
 
 
 def test_adapter_does_not_import_alfworld():
