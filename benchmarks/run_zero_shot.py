@@ -85,7 +85,10 @@ def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
         agent = StateActAgent(format="string", **common)
     else:
         raise ValueError(f"Unknown agent: {name}")
-    return config.configure(agent, name)
+    agent = config.configure(agent, name)
+    if hasattr(config, "configure_prompt_format"):
+        agent = config.configure_prompt_format(agent, name)
+    return agent
 
 
 def build_env(benchmark, args, split=None, prefix=None):
@@ -265,7 +268,7 @@ def main(argv=None):
     successful = []
     if args.variant != "zero-shot":
         discovery_env = build_env(
-            args.benchmark, args, prefix=f"{args.trial_name}_disc",
+            args.benchmark, args, prefix=f"{args.trial_name}_disc_fixed",
         )
         discovery_env.preamble = preamble
         explorer = make_agent(
@@ -302,7 +305,7 @@ def main(argv=None):
     )
     eval_env = build_env(
         args.benchmark, args, split=eval_split,
-        prefix=f"{args.trial_name}_eval",
+        prefix=f"{args.trial_name}_eval_fixed",
     )
     eval_env.preamble = preamble
     logger = RunLogger(
