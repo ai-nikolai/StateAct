@@ -1,5 +1,7 @@
 """Smoke tests for the benchmark runner wiring."""
 
+from types import SimpleNamespace
+
 from benchmarks.run import make_agent
 from stateact import AgentBenchAgent, ReActAgent, StateActAgent
 
@@ -208,3 +210,74 @@ def test_pbs_jobs_forward_feature_flags():
         assert flag in library, flag
     zero_shot = (root / "scripts" / "pbs" / "zero_shot_a100.pbs").read_text()
     assert "--adapt-depth" in zero_shot
+
+
+def test_alfworld_exact_stateact_history_layout():
+    from benchmarks.alfworld_runs import agent as alfworld_agent
+    from benchmarks.run import make_agent
+
+    seen = []
+
+    class RecordingLLM:
+        def __call__(self, prompt, stop=None):
+            seen.append((prompt, stop))
+            return "goal: g\nthought: t\naction: look"
+
+    agent = make_agent(
+        "stateact", RecordingLLM(), "",
+        alfworld_agent.prompt_order("stateact", False), -1,
+        system_prompt=alfworld_agent.build_prompt("clean", "stateact", False),
+        format_instructions="",
+        history_format=alfworld_agent.HISTORY_FORMAT,
+    )
+    alfworld_agent.configure(agent, "stateact")
+    alfworld_agent.configure_prompt_format(agent, "stateact")
+
+    agent.run_step("initial observation")
+    agent.run_step("next observation")
+    first, second = seen[0][0], seen[1][0]
+
+    assert first.endswith("initial observation\n")
+    assert ">goal: g\nthought: t\naction: look\n\nnext observation\n" in second
+    assert seen[0][1] == ["\n\n"]
+
+
+def test_textcraft_prompt_contains_completion_instruction_and_separators():
+    from benchmarks.textcraft_runs import agent as textcraft_agent, prompts
+    from stateact.agents import ReActAgent, StateActAgent
+
+    instruction = "Now here is a different goal."
+    assert instruction in prompts.REACT_EXAMPLES
+    assert instruction in prompts.STATEACT_EXAMPLES
+    assert prompts.STATEACT_EXAMPLES.endswith("task failed!\n")
+
+    state = StateActAgent(lambda *a, **k: "action: x", system_prompt="S")
+    react = ReActAgent(lambda *a, **k: "action: x", system_prompt="S")
+    textcraft_agent.configure(state, "stateact")
+    textcraft_agent.configure(react, "react")
+    assert state.history_separator == "\n\n"
+    assert react.history_separator == "\n"
+
+
+def test_prompt_runner_defaults_to_paper_prompt_keys():
+    from benchmarks.run import wants_state
+
+    assert wants_state(SimpleNamespace(agent="stateact"),
+                       default_for_stateact=False) is False
+    assert wants_state(
+        SimpleNamespace(agent="stateact", state_tracking=True),
+        default_for_stateact=False,
+    ) is True
+    assert wants_state(
+        SimpleNamespace(agent="stateact", no_state_tracking=True),
+        default_for_stateact=False,
+    ) is False
+
+
+def test_webshop_runner_uses_fixed_goal_session_ids():
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1] / "benchmarks" / "run.py"
+    ).read_text()
+    assert 'session_prefix=f"{args.trial_name}_fixed"' in source

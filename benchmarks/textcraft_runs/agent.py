@@ -36,7 +36,11 @@ def system_prompt(agent_name):
 def configure(agent, agent_name):
     agent.max_history_chars = MAX_HISTORY_CHARS
     agent.assistant_prefix = ASSISTANT_PREFIX
-    agent.history_separator = HISTORY_SEPARATOR
+    # Original runner: StateAct uses blank lines between turns, ReAct single
+    # newlines (``prompt += f' {action}\n{observation}\n>'``).
+    agent.history_separator = (
+        HISTORY_SEPARATOR if agent_name in ("stateact", "stateact-json") else "\n"
+    )
     if agent_name in ("stateact", "stateact-json"):
         agent.max_turns = 1
         agent.fallback_to_raw = True

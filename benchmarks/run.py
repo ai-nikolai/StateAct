@@ -73,13 +73,21 @@ def make_agent(name, llm, examples, prompt_order, keep_n_context,
     raise ValueError(f"Unknown agent: {name}")
 
 
-def wants_state(args):
-    """StateAct tracks state by default; ``--no-state-tracking`` opts out."""
+def wants_state(args, default_for_stateact=True):
+    """StateAct tracks state by default; ``--no-state-tracking`` opts out.
+
+    ALFWorld and WebShop already carry the paper's state keys in their
+    default prompts, so their prompt-based runners pass
+    ``default_for_stateact=False``: the paper prompt is the default and the
+    generic-key ablation is opt-in via ``--state-tracking``.
+    """
     if getattr(args, "no_state_tracking", False):
         return False
-    return getattr(args, "state_tracking", False) or getattr(
-        args, "agent", ""
-    ) in ("stateact", "stateact-json")
+    if getattr(args, "state_tracking", False):
+        return True
+    if not default_for_stateact:
+        return False
+    return getattr(args, "agent", "") in ("stateact", "stateact-json")
 
 
 def reflexion_trials(args):
@@ -195,7 +203,7 @@ def run_alfworld(args, llm):
         results_folder=args.results_folder, split=args.split or "ood_test",
         num_envs=args.num_envs,
     )
-    state_tracking = wants_state(args)
+    state_tracking = wants_state(args, default_for_stateact=False)
     prompt_order = alfworld_agent.prompt_order(args.agent, state_tracking)
     trials = reflexion_trials(args)
 
@@ -211,6 +219,7 @@ def run_alfworld(args, llm):
                 history_format=alfworld_agent.HISTORY_FORMAT,
             )
             alfworld_agent.configure(candidate, args.agent)
+            alfworld_agent.configure_prompt_format(candidate, args.agent)
             return prepare_agent(candidate, llm, args)
 
         agent, record, task, _reflections = run_with_reflexion(
@@ -235,9 +244,14 @@ def run_webshop(args, llm):
     from benchmarks.webshop_runs import agent as webshop_agent
     from benchmarks.webshop_runs.env import WebshopClient
 
-    client = WebshopClient(args.webshop_url, session_prefix=args.trial_name)
+    # The paper runner used ``fixed_<env_idx>`` session ids, which make the
+    # WebShop server pick goal ``env_idx`` deterministically (paired across
+    # agents and runs). Without "fixed" the goal is random per reset.
+    client = WebshopClient(
+        args.webshop_url, session_prefix=f"{args.trial_name}_fixed"
+    )
     env = WebshopEnv(client)
-    state_tracking = wants_state(args)
+    state_tracking = wants_state(args, default_for_stateact=False)
     full_prompt = webshop_agent.system_prompt(args.agent, state_tracking)
     prompt_order = webshop_agent.prompt_order(args.agent, state_tracking)
     trials = reflexion_trials(args)

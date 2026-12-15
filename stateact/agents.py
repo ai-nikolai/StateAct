@@ -51,7 +51,9 @@ class BaseAgent:
                  trailing_prompt=">", fallback_to_raw=False,
                  turn_observation_prefix="", max_history_chars=None,
                  assistant_prefix=">", history_separator="\n",
-                 memory="", retriever=None, retrieval_k=3):
+                 memory="", retriever=None, retrieval_k=3,
+                 raw_concat=False, raw_user_suffix="\n",
+                 raw_assistant_suffix="\n"):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -102,6 +104,14 @@ class BaseAgent:
         # Separator between history parts in raw/labelled mode. TextCraft's
         # demonstrations use blank lines between turns.
         self.history_separator = history_separator
+        # Exact paper-runner raw rendering: append per-role suffixes to each
+        # entry and concatenate them after the prompt header instead of
+        # joining every block with one separator. This reproduces ALFWorld's
+        # StateAct prompt, where assistant turns end with a blank line and
+        # observations with a single newline (ReAct uses one newline for both).
+        self.raw_concat = raw_concat
+        self.raw_user_suffix = raw_user_suffix
+        self.raw_assistant_suffix = raw_assistant_suffix
         # Optional static memory (e.g. Reflexion reflections) and an in-context
         # retriever (RAG) that is queried with the current observation.
         self.memory = memory
@@ -289,6 +299,28 @@ class BaseAgent:
             return "\n".join(parts)
 
         labelled = self.history_format == "labelled"
+        if self.raw_concat and not labelled:
+            header = "\n".join(part for part in parts if part)
+            if header and not header.endswith("\n"):
+                header += "\n"
+            body = []
+            for entry in self._visible_history(current_step_start):
+                if entry["role"] == "user":
+                    body.append(
+                        entry["content"].rstrip("\n") + self.raw_user_suffix
+                    )
+                else:
+                    body.append(
+                        self.assistant_prefix
+                        + entry["content"].strip()
+                        + self.raw_assistant_suffix
+                    )
+            tail = (
+                self.trailing_prompt
+                if self.trailing_prompt is not None else ""
+            )
+            return header + "".join(body) + tail
+
         if labelled:
             parts.append("Interaction:")
         for entry in self._visible_history(current_step_start):

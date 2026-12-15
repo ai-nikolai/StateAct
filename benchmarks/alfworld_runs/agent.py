@@ -78,6 +78,23 @@ def configure(agent, agent_name):
     return agent
 
 
+def configure_prompt_format(agent, agent_name):
+    """Reproduce the paper runner's raw prompt layout exactly.
+
+    In the original ALFWorld runner, StateAct assistant turns are stored as
+    ``">" + action.strip() + "\\n\\n"`` and observations end with one newline.
+    ReAct turns end with a single newline (``nojson_action_cleaning``). Using
+    a single ``"\\n"`` separator for StateAct changes the prompt away from
+    the demonstrations and can stop the ``"\\n\\n"`` stop sequence firing.
+    """
+    agent.raw_concat = True
+    agent.raw_user_suffix = "\n"
+    agent.raw_assistant_suffix = (
+        "\n\n" if agent_name in ("stateact", "stateact-json") else "\n"
+    )
+    return agent
+
+
 def action_transform(action):
     """ALFWorld expects ``move X to Y`` placement commands."""
     from stateact.parsing import transform_put_action
