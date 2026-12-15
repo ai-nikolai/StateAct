@@ -148,9 +148,9 @@ to skip those calls.
 exploring agent's system prompt and restored afterwards. Benchmark preambles
 live in `benchmarks/preambles.py`.
 
-For StateAct with state tracking, pass `--state-tracking` to
-`benchmarks/run_zero_shot.py`: ScienceWorld uses
-`goal/location/inventory/thought/action` and TextCraft uses
+StateAct tracks state by default. Pass `--no-state-tracking` to
+`benchmarks/run.py` or `benchmarks/run_zero_shot.py` to opt out. ScienceWorld
+uses `goal/location/inventory/thought/action` and TextCraft uses
 `goal/inventory/thought/action`; every discovered step also gets the batched
 state annotation, so the seeded agent learns to track the environment state
 instead of only goal/thought/action.
@@ -207,6 +207,43 @@ main_loop(agent, env, num_runs=5, preserve_context=False)
 
 # keep agent memory/reflections (Reflexion style)
 main_loop(agent, env, num_runs=5, preserve_context=True)
+```
+
+### Reflexion, ADaPT, RAG and SFT traces
+
+```python
+from stateact import ReflexionAgent, AdaptAgent
+from stateact.retrieval import ExperienceStore
+
+reflexive = ReflexionAgent(agent)          # reflections after failed attempts
+adaptive = AdaptAgent(agent, max_depth=2)  # plan/decompose on stall markers
+
+store = ExperienceStore(found["successful"])  # TF-IDF retrieval over trajectories
+agent.retriever = store
+```
+
+- `ReflexionAgent` remembers one short reflection per failed attempt in the
+  base agent's static memory. Retries use the same task
+  (`reset(same_task=True)` on ALFWorld and WebShop).
+- `AdaptAgent` asks the model for a short plan when the observation shows a
+  failure marker, injecting it into static memory (not the observation) so
+  the agent's output format is preserved.
+- `ExperienceStore` is a dependency-free TF-IDF index; the agent injects
+  its nearest discovered trajectories into the prompt.
+
+Every run also writes `traces.jsonl` next to `episodes.csv`: one SFT-ready
+record per episode with `task`, `domain`, outcome fields and a `messages`
+list (`system` / `user` / `assistant`). Helpers live in `stateact.sft`
+(`TraceRecorder`, `messages_from_agent`, `sft_pairs`). Recording only — no
+training is performed.
+
+Runner flags (`benchmarks/run.py`):
+
+```bash
+--adapt --adapt-depth 2            # wrap the agent with ADaPT
+--reflexion-trials 3               # Reflexion trials per environment
+--retrieval-memory discovery.json  # seed a RAG ExperienceStore
+--no-state-tracking                # StateAct without state tracking
 ```
 
 ### Model providers
@@ -367,6 +404,7 @@ Every benchmark writes the same files:
 <results_folder>/<trial>/
   summary.csv    # one row per agent/run
   episodes.csv   # one row per environment episode
+  traces.jsonl   # SFT-ready per-episode traces (messages)
 ```
 
 Common summary columns:
