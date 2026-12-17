@@ -53,7 +53,7 @@ class BaseAgent:
                  assistant_prefix=">", history_separator="\n",
                  memory="", retriever=None, retrieval_k=3,
                  raw_concat=False, raw_user_suffix="\n",
-                 raw_assistant_suffix="\n"):
+                 raw_assistant_suffix="\n", max_examples_chars=None):
         self.llm = llm
         self.mode = mode
         self.zero_shot = str(mode).lower().replace("_", "-") in (
@@ -112,6 +112,9 @@ class BaseAgent:
         self.raw_concat = raw_concat
         self.raw_user_suffix = raw_user_suffix
         self.raw_assistant_suffix = raw_assistant_suffix
+        # Optional hard budget for rendered examples/trajectories (discovered
+        # successes can grow during long discovery and overflow the context).
+        self.max_examples_chars = max_examples_chars
         # Optional static memory (e.g. Reflexion reflections) and an in-context
         # retriever (RAG) that is queried with the current observation.
         self.memory = memory
@@ -179,7 +182,17 @@ class BaseAgent:
         if isinstance(trajectories, (str, bytes)):
             return trajectories.decode() if isinstance(trajectories, bytes) else trajectories
         rendered = [self.format_trajectory(item) for item in trajectories]
-        return "\n\n".join(block for block in rendered if block)
+        blocks = [block for block in rendered if block]
+        if self.max_examples_chars:
+            kept = []
+            total = 0
+            for block in blocks:
+                if kept and total + len(block) + 2 > self.max_examples_chars:
+                    break
+                kept.append(block)
+                total += len(block) + 2
+            blocks = kept
+        return "\n\n".join(blocks)
 
     def set_memory(self, memory):
         """Set/replace the static memory block (Reflexion reflections, ...)."""

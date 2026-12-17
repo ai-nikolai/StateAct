@@ -371,3 +371,16 @@ def test_zero_shot_variants_include_deep_analysis():
     from benchmarks import run_zero_shot
 
     assert "deep-analysis" in run_zero_shot.VARIANTS
+
+
+def test_agent_examples_respect_character_budget():
+    trajectories = [
+        _trajectory(f"task {i}", observation="x" * 500)
+        for i in range(20)
+    ]
+    agent = agents.StateActAgent(
+        llm=FakeLLM(), trajectories=trajectories, max_examples_chars=2000,
+    )
+    rendered = agent._examples_text()
+    assert rendered
+    assert len(rendered) <= 2000

@@ -80,6 +80,7 @@ def make_agent(benchmark, name, llm, system_prompt, trajectories=None,
         "history_format": config.HISTORY_FORMAT,
         "keep_n_context": keep_n_context,
         "turn_observation_prefix": config.TURN_OBSERVATION_PREFIX,
+        "max_examples_chars": 40000,
     }
     if config.STOP:
         common["stop"] = config.STOP
