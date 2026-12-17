@@ -37,7 +37,7 @@ case "${AGENT}" in
     *) echo "error: unknown agent '${AGENT}'" >&2; exit 2 ;;
 esac
 case "${VARIANT}" in
-    zero-shot|simple|bootstrap|reflexion|adapt|rag) ;;
+    zero-shot|simple|bootstrap|reflexion|adapt|rag|deep-analysis|deep_analysis) ;;
     *) echo "error: unknown variant '${VARIANT}'" >&2; exit 2 ;;
 esac
 

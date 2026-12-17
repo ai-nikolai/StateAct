@@ -122,6 +122,15 @@ Strategies:
 | --- | --- |
 | `simple` | `total_attempts` fresh `env.reset()` episodes; nothing fed back |
 | `bootstrap` | `total_attempts` episodes over `total_envs` indices; every success is immediately added to the explorer's own examples (needs `total_attempts >= total_envs`) |
+| `reflexion` | bootstrap loop + short verbal reflection after each failure |
+| `adapt` | round-robin attempts wrapped in an ADaPT decompose-on-stall agent |
+| `rag` | successes go into a TF-IDF `ExperienceStore` retrieved in-context |
+| `deep-analysis` | every attempt gets a two-stage post-mortem (diagnose turning points/root cause, then distil non-duplicate general guidelines into a `RuleStore`); relevant guidelines are retrieved per observation, and distilled rules are stored in `metadata["deep_analysis_rules"]` and reused by the evaluation agent |
+
+`DeepAnalyst` (in `stateact.deep_analysis`) can also be used directly:
+`analyst = DeepAnalyst(llm); analyst.analyze(trajectory)` returns the
+diagnosis and new rules; `analyst.retrieve(observation)` returns the
+guidelines most relevant to the current step.
 
 `found` is a `DiscoveryResult` and behaves like a dict:
 

@@ -296,3 +296,78 @@ def test_prepare_agent_wraps_and_attaches_retriever():
     assert isinstance(wrapped, agents.AdaptAgent)
     assert wrapped.base_agent is base
     assert base.retriever is store
+
+
+# -- Deep analysis -----------------------------------------------------
+
+
+def test_deep_analyst_distils_and_retrieves_rules():
+    from stateact.deep_analysis import DeepAnalyst
+
+    llm = FakeLLM([
+        "What happened: failed to open fridge.\nRoot cause: searched without opening.",
+        "- Always open the fridge before searching inside.\n- Verify the object before taking it.",
+    ])
+    analyst = DeepAnalyst(llm=llm)
+    trajectory = _trajectory(
+        "put a clean apple in the fridge", observation="fridge is closed",
+        success=False,
+    )
+
+    record = analyst.analyze(trajectory)
+
+    assert len(analyst.rules) == 2
+    assert record["new_rules"] == analyst.rules
+    assert len(llm.prompts) == 2
+    assert "Diagnosis of the latest attempt" in llm.prompts[1]
+    hits = analyst.retrieve("fridge apple")
+    assert any("fridge" in rule for rule in hits)
+
+
+def test_deep_analyst_deduplicates_rules():
+    from stateact.deep_analysis import DeepAnalyst
+
+    llm = FakeLLM([
+        "diagnosis one",
+        "- Open containers before searching.",
+        "diagnosis two",
+        "- Open containers before searching.",
+    ])
+    analyst = DeepAnalyst(llm=llm)
+    trajectory = _trajectory("task", observation="obs", success=False)
+
+    analyst.analyze(trajectory)
+    analyst.analyze(trajectory)
+
+    assert len(analyst.rules) == 1
+    assert len(analyst.analyses) == 2
+
+
+def test_discover_deep_analysis_injects_rules_and_records_metadata():
+    llm = FakeLLM([
+        "goal: g\naction: wait",
+        "What happened: waited.\nRoot cause: did not solve.",
+        "- For task observation, try the solve action.",
+        "goal: g\naction: solve",
+        "What happened: solved.\nSuccess factor: used solve.",
+        "- Prefer the solve action when available.",
+    ])
+    agent = agents.StateActAgent(llm=llm, mode="zero-shot")
+    result = zero_shot.discover(
+        agent, FakeEnv(solve=True), total_attempts=2, total_envs=1,
+        strategy="deep-analysis", max_steps=1, annotate=False,
+        extract_state=False,
+    )
+
+    assert result.success_rate == 0.5
+    assert len(result.metadata["deep_analysis_rules"]) == 2
+    assert result.metadata["deep_analysis_analyses"] == 2
+    assert any("Deep analysis insights:" in prompt for prompt in llm.prompts)
+    # success reseeds the explorer like bootstrap
+    assert result.attempts[1]["success"] is True
+
+
+def test_zero_shot_variants_include_deep_analysis():
+    from benchmarks import run_zero_shot
+
+    assert "deep-analysis" in run_zero_shot.VARIANTS

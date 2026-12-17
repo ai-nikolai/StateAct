@@ -9,6 +9,9 @@ Three variants per agent:
     evaluate the agent seeded with the successful trajectories.
 ``bootstrap``
     Same, but the explorer is reseeded with each success while discovering.
+``deep-analysis``
+    Structured two-stage post-mortem of every attempt distils reusable rules
+    into a guideline memory; relevant rules guide discovery and evaluation.
 
 Example::
 
@@ -44,7 +47,10 @@ from benchmarks.scienceworld_runs import splits as scienceworld_splits  # noqa: 
 
 BENCHMARKS = ("alfworld", "webshop", "textcraft", "scienceworld")
 AGENTS = ("react", "stateact")
-VARIANTS = ("zero-shot", "simple", "bootstrap", "reflexion", "adapt", "rag")
+VARIANTS = (
+    "zero-shot", "simple", "bootstrap", "reflexion", "adapt", "rag",
+    "deep-analysis", "deep_analysis",
+)
 
 DEFAULTS = {
     "alfworld": {"max_steps": 50, "eval_envs": 134, "keep_n_context": 15},
@@ -218,6 +224,9 @@ def build_parser():
     parser.add_argument("--train-envs", type=int, default=6)
     parser.add_argument("--discovery-variations", type=int, default=3)
     parser.add_argument("--adapt-depth", type=int, default=2)
+    parser.add_argument("--deep-analysis-top-k", type=int, default=6,
+                        help="Guidelines retrieved per observation for "
+                             "deep-analysis discovery")
     parser.add_argument("--variations", type=int, default=5)
     parser.add_argument("--eval-envs", type=int, default=None)
     parser.add_argument("--max-steps", type=int, default=None)
@@ -241,6 +250,8 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.variant == "deep_analysis":
+        args.variant = "deep-analysis"
     defaults = DEFAULTS[args.benchmark]
     if args.eval_envs is None:
         args.eval_envs = defaults["eval_envs"]
@@ -266,6 +277,7 @@ def main(argv=None):
     preamble = get_preamble(args.benchmark)
 
     successful = []
+    deep_rules = []
     if args.variant != "zero-shot":
         discovery_env = build_env(
             args.benchmark, args, prefix=f"{args.trial_name}_disc_fixed",
@@ -285,6 +297,7 @@ def main(argv=None):
             max_steps=args.max_steps,
             extract_state=True if args.state_tracking else "auto",
             adapt_depth=args.adapt_depth,
+            deep_analysis_top_k=args.deep_analysis_top_k,
             action_transform=agent_module(
                 args.benchmark
             ).action_transform,
@@ -292,6 +305,9 @@ def main(argv=None):
             verbose=args.verbose,
         )
         successful = discovery.successful
+        deep_rules = list(
+            (discovery.metadata or {}).get("deep_analysis_rules") or []
+        )
         out_dir = Path(args.results_folder) / args.trial_name
         out_dir.mkdir(parents=True, exist_ok=True)
         discovery.save(str(out_dir / "discovery.json"))
@@ -337,6 +353,19 @@ def main(argv=None):
             while hasattr(base, "base_agent") and base.base_agent is not None:
                 base = base.base_agent
             base.retriever = retrieval_store
+        if deep_rules:
+            from stateact.deep_analysis import merge_memory
+
+            base = agent
+            while hasattr(base, "base_agent") and base.base_agent is not None:
+                base = base.base_agent
+            if hasattr(base, "set_memory"):
+                base.set_memory(
+                    merge_memory(
+                        getattr(base, "memory", ""),
+                        "\n".join(f"- {rule}" for rule in deep_rules),
+                    )
+                )
         return agent
 
     evaluate(agent_factory, eval_env, args.benchmark, args, logger)
@@ -348,6 +377,7 @@ def main(argv=None):
             "train_envs": args.train_envs if args.variant != "zero-shot" else 0,
             "trajectories": len(successful),
             "state_tracking": bool(args.state_tracking),
+            "deep_analysis_rules": len(deep_rules),
         },
     )
     print(json.dumps(result, indent=2))

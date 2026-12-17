@@ -53,6 +53,7 @@ from stateact.envs import (  # noqa: E402
 from stateact.llms import LLM  # noqa: E402
 from stateact.main_loop import main_loop  # noqa: E402
 from stateact import zero_shot  # noqa: E402
+from stateact.deep_analysis import DeepAnalyst  # noqa: E402
 from stateact.retrieval import ExperienceStore, RuleStore, TfidfIndex  # noqa: E402
 from stateact.sft import TraceRecorder  # noqa: E402
 from stateact.zero_shot import DiscoveryResult, Trajectory  # noqa: E402
@@ -74,6 +75,7 @@ __all__ = [
     "WebshopEnv",
     "main_loop",
     "zero_shot",
+    "DeepAnalyst",
     "Trajectory",
     "DiscoveryResult",
     "TfidfIndex",

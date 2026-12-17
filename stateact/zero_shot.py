@@ -34,6 +34,12 @@ Strategies
     Round-robin attempts with a TF-IDF experience store: every success is added
     to the store, and the explorer retrieves the most similar past trajectories
     for the current observation (in-context RAG).
+``deep-analysis`` (alias ``deep_analysis``)
+    Like bootstrap (successes condition the explorer), but every attempt is
+    also given a deep two-stage post-mortem: diagnose the trajectory, then
+    distil new general guidelines into a guideline store. Relevant guidelines
+    are retrieved for each observation and injected into the explorer's
+    memory. Distilled rules are recorded in ``result.metadata``.
 
 ``discover`` returns *all* trajectories (successes and failures); use
 ``result.successful`` to seed the next agent.
@@ -218,6 +224,17 @@ def _parse_json_array(text):
     return value if isinstance(value, list) else []
 
 
+def _root_agent(agent):
+    """Return the innermost base agent (unwrap Reflexion/ADaPT wrappers)."""
+    seen = set()
+    while hasattr(agent, "base_agent") and agent.base_agent is not None:
+        if id(agent) in seen:
+            break
+        seen.add(id(agent))
+        agent = agent.base_agent
+    return agent
+
+
 def _attach_retriever(agent, store):
     """Attach a retriever to the innermost base agent."""
     seen = set()
@@ -240,7 +257,8 @@ def _needs_state_extraction(trajectory):
 def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
              max_steps=50, annotate="auto", extract_state="auto",
              use_env_preamble=True, reset_env=None, action_transform=None,
-             adapt_depth=2, save_path=None, verbose=False):
+             adapt_depth=2, deep_analysis_top_k=6, save_path=None,
+             verbose=False):
     """Explore ``env`` with ``agent`` and collect trajectories.
 
     Parameters
@@ -277,6 +295,9 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         (ALFWorld's put-action grammar correction).
     adapt_depth:
         Decomposition depth for the ``"adapt"`` strategy.
+    deep_analysis_top_k:
+        Number of retrieved guidelines injected per observation for the
+        ``"deep-analysis"`` strategy.
     save_path:
         Optional JSON output path.
 
@@ -287,7 +308,10 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         ``result["success_rate"]``, ``result["metadata"]``,
         ``result["attempts"]``.
     """
-    strategies = ("simple", "bootstrap", "reflexion", "adapt", "rag")
+    strategies = (
+        "simple", "bootstrap", "reflexion", "adapt", "rag",
+        "deep-analysis", "deep_analysis",
+    )
     if strategy not in strategies:
         raise NotImplementedError(
             f"Unknown zero-shot strategy {strategy!r}; use one of {strategies}."
@@ -304,6 +328,15 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         )
 
     experience_store = None
+    deep_analyst = None
+    base_agent = _root_agent(agent)
+    if strategy in ("deep-analysis", "deep_analysis"):
+        from stateact.deep_analysis import DeepAnalyst
+
+        deep_analyst = DeepAnalyst(
+            llm=getattr(base_agent, "llm", None) or getattr(agent, "llm", None),
+            top_k=deep_analysis_top_k,
+        )
     if strategy == "adapt":
         from stateact.agents import AdaptAgent
 
@@ -329,6 +362,7 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         if preamble not in original_prompt:
             agent.system_prompt = f"{preamble}\n\n{original_prompt}".strip()
 
+    deep_original_memory = getattr(base_agent, "memory", None)
     started = time.time()
     attempts = []
     trajectories = []
@@ -355,6 +389,17 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
             steps = []
 
             for _ in range(max_steps):
+                if deep_analyst is not None and deep_original_memory is not None:
+                    rules = deep_analyst.retrieve(observation)
+                    if rules and hasattr(base_agent, "set_memory"):
+                        from stateact.deep_analysis import merge_memory
+
+                        base_agent.set_memory(
+                            merge_memory(
+                                deep_original_memory,
+                                deep_analyst.format_rules(rules),
+                            )
+                        )
                 try:
                     action, state = agent.run_step(observation)
                 except Exception as exc:  # noqa: BLE001 - keep discovering
@@ -385,6 +430,9 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
                 if done:
                     break
 
+            if deep_analyst is not None and deep_original_memory is not None:
+                if hasattr(base_agent, "set_memory"):
+                    base_agent.set_memory(deep_original_memory)
             success = False if error else _success(env, total_reward)
             trajectory = Trajectory(
                 task=task,
@@ -402,6 +450,12 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
             ):
                 if extract_state is True or _needs_state_extraction(trajectory):
                     _extract_states(agent, trajectory)
+            analysis = None
+            if deep_analyst is not None:
+                analysis = deep_analyst.analyze(trajectory)
+                trajectory.metadata["deep_analysis_new_rules"] = (
+                    analysis.get("new_rules", [])
+                )
 
             tokens = sum(
                 _estimate_tokens(
@@ -420,6 +474,10 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
                     "error": error,
                     "tokens": tokens,
                     "trajectory": trajectory.to_dict(),
+                    **(
+                        {"deep_analysis_new_rules": analysis.get("new_rules", [])}
+                        if analysis is not None else {}
+                    ),
                 }
             )
             trajectories.append(trajectory)
@@ -430,7 +488,7 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
             if strategy == "rag" and success and experience_store is not None:
                 experience_store.add(trajectory)
             if (
-                strategy == "bootstrap"
+                strategy in ("bootstrap", "deep-analysis", "deep_analysis")
                 and success
                 and original_zero_shot is not None
             ):
@@ -464,6 +522,10 @@ def discover(agent, env, total_attempts=10, total_envs=10, strategy="simple",
         "tokens": sum(item["tokens"] for item in attempts),
         "duration_seconds": round(time.time() - started, 3),
     }
+    if deep_analyst is not None:
+        metadata["deep_analysis_rules"] = list(deep_analyst.rules)
+        metadata["deep_analysis_analyses"] = len(deep_analyst.analyses)
+        metadata["deep_analysis_top_k"] = deep_analysis_top_k
     result = DiscoveryResult(
         trajectories=trajectories,
         attempts=attempts,
