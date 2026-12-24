@@ -1,0 +1,2 @@
+scienceworld>=1.2.3
+requests>=2.32.3
