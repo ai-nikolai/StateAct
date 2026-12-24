@@ -7,5 +7,11 @@ STATEACT_EXAMPLES = "You are a shopping assistant. Buy the closest item to the i
 PREAMBLE = (
     "You are a shopping assistant. Buy the closest item to the instruction "
     "provided. Use search[...] to search, click[...] to follow a link or "
-    "select an option, and click[Buy Now] when the item matches."
+    "select an option, and click[Buy Now] when the item matches. The first "
+    "page is the search home page, so start with `search[<keywords>]`. Search "
+    "results list each product with its id in square brackets, e.g. "
+    "[B078GWRC1J]; select one with `click[B078GWRC1J]` (not the product "
+    "title), page with `click[Next >]` or `click[Back to Search]`, pick an "
+    "option with `click[<option>]`, and finish with `click[Buy Now]`. Only "
+    "click an id or label that actually appears on the current page."
 )
